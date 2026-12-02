@@ -1,0 +1,26 @@
+{% if rating_data or can_submit_rating %}
+<section class="surface-card">
+  <h2>服务评价</h2>
+  {% if rating_data %}{{ rating_form.non_field_errors }}{% endif %}
+  {% if rating_data %}
+    <p>{{ rating_data.stars }}星 · {{ rating_data.created_at|date:'Y-m-d H:i' }}</p>
+    {% if rating_data.hidden %}<p>评语已隐藏</p>
+    {% else %}<p>{{ rating_data.comment|default:'未填写评语'|linebreaksbr }}</p>{% endif %}
+    {% if can_moderate_rating %}
+      {% if not rating_data.hidden %}
+      <form method="post" action="{% url 'tickets:rating_hide' ticket.pk %}">
+        {% csrf_token %}{{ hide_form.as_p }}
+        <button type="submit" class="button">隐藏评语</button>
+      </form>
+      {% endif %}
+      <a href="{% url 'tickets:rating_audit' ticket.pk %}">查看评价原文与隐藏审计</a>
+    {% endif %}
+  {% elif can_submit_rating %}
+    <p>评价选填，每单仅能提交一次，提交后不可修改或删除。</p>
+    <form method="post" action="{% url 'tickets:rating_submit' ticket.pk %}">
+      {% csrf_token %}{{ rating_form.as_p }}
+      <button type="submit" class="button">提交评价</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}

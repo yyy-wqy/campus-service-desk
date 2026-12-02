@@ -472,3 +472,25 @@ class RepairConfirmation(RepairRecord):
                 name="repair_unresolved_requires_reason",
             ),
         ]
+
+
+class TicketRating(RepairRecord):
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name="rating")
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="ticket_ratings")
+    worker = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="received_ticket_ratings")
+    stars = models.PositiveSmallIntegerField("评分")
+    comment = models.TextField("评语", blank=True, max_length=2000)
+
+    class Meta(RepairRecord.Meta):
+        abstract = False
+        constraints = [models.CheckConstraint(condition=models.Q(stars__gte=1, stars__lte=5), name="ticket_rating_stars_1_5")]
+
+
+class RatingModeration(RepairRecord):
+    rating = models.OneToOneField(TicketRating, on_delete=models.PROTECT, related_name="moderation")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.TextField(max_length=1000)
+
+    class Meta(RepairRecord.Meta):
+        abstract = False
+        constraints = [models.CheckConstraint(condition=~models.Q(reason=""), name="rating_hide_reason_required")]

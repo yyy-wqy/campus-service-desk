@@ -147,6 +147,10 @@ def ticket_detail_context(
     context.update(
         repair_context(user, ticket, bound_form=repair_form, action=repair_action)
     )
+    from .rating_services import rating_context
+    from .rating_views import RatingForm, HideForm
+    context.update(rating_context(user, ticket))
+    context.update(rating_form=RatingForm(), hide_form=HideForm())
     return context
 
 
