@@ -1,0 +1,18 @@
+{% if user.role == 'admin' %}
+  {% if can_transfer or show_transfer_form %}
+    <section class="surface-card">
+      <h2>转派工单</h2>
+      <p>转派会保留当前状态和全部维修历史，新维修人员继续处理；原处理人将失去工单及照片访问权限。</p>
+      {% if transfer_conflict %}
+        <p class="form-alert">工单已变化。请保留下面的原因草稿，<a href="{% url 'tickets:detail' ticket.pk %}">刷新工单</a>后重新选择人员并提交。</p>
+      {% endif %}
+      <form class="ticket-form" method="post" action="{% url 'tickets:transfer' ticket.pk %}">
+        {% csrf_token %}
+        {{ transfer_form.as_p }}
+        <button class="button button-secondary" type="submit">确认转派</button>
+      </form>
+    </section>
+  {% elif ticket.cancellation_pending %}
+    <section class="surface-card"><p>取消申请待审核，暂不能转派；驳回后可恢复转派。</p></section>
+  {% endif %}
+{% endif %}

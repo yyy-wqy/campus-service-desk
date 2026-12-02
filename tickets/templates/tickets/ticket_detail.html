@@ -77,14 +77,13 @@
         </form>
       {% endif %}
 
-      {% if ticket.status == 'pending_work' and ticket.current_assignee %}
-        <p class="preview-notice">该工单已完成首次分派；更换处理人应通过后续转派流程进行。</p>
-      {% elif ticket.status == 'pending_work' %}
+      {% if ticket.status == 'pending_work' and not ticket.current_assignee %}
         <p class="form-alert">工单处于待处理状态但没有处理人，数据状态异常，请联系系统管理员核查。</p>
       {% endif %}
     </section>
   {% endif %}
 
+  {% include "tickets/_transfer.html" %}
   {% include "tickets/_photos.html" %}
   {% include "tickets/_repair_workflow.html" %}
   {% include "tickets/_history.html" %}
