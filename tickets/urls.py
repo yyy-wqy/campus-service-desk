@@ -1,10 +1,14 @@
 from django.urls import path
+from . import rating_views
 
 from . import note_views, photo_views, repair_views, transfer_views, views
 
 app_name = "tickets"
 
 urlpatterns = [
+    path("<int:pk>/rating/", rating_views.rating_action, {"action": "submit"}, name="rating_submit"),
+    path("<int:pk>/rating/hide/", rating_views.rating_action, {"action": "hide"}, name="rating_hide"),
+    path("<int:pk>/rating/audit/", rating_views.rating_audit, name="rating_audit"),
     path("<int:pk>/transfer/", transfer_views.transfer, name="transfer"),
     path("<int:pk>/photos/", photo_views.upload, name="photo_upload"),
     path("photos/<int:photo_id>/", photo_views.read, name="photo_read"),

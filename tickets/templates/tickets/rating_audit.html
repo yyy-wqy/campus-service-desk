@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="surface-card">
+  <h1>评价原文与隐藏审计</h1>
+  <p>评分：{{ rating.stars }}星</p>
+  <p>原始评语：{{ rating.comment|linebreaksbr }}</p>
+  {% if rating.moderation %}
+    <p>隐藏理由：{{ rating.moderation.reason|linebreaksbr }}</p>
+    <p>管理员：{{ rating.moderation.actor.username }}</p>
+    <p>时间：{{ rating.moderation.created_at|date:'Y-m-d H:i:s' }}</p>
+  {% else %}<p>评语尚未隐藏。</p>{% endif %}
+  <a href="{% url 'tickets:detail' rating.ticket_id %}">返回工单</a>
+</section>
+{% endblock %}
