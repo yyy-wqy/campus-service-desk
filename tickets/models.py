@@ -308,6 +308,7 @@ class TicketHistory(models.Model):
         CREATED = "created", "创建工单"
         STATUS_CHANGED = "status_changed", "状态变更"
         ASSIGNED = "assigned", "分派"
+        TRANSFERRED = "transferred", "转派"
         PRIORITY_CHANGED = "priority_changed", "优先级变更"
         NOTE_ADDED = "note_added", "追加说明"
         PROGRESS_ADDED = "progress_added", "维修进度"

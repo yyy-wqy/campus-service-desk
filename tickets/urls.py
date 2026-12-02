@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import note_views, photo_views, repair_views, views
+from . import note_views, photo_views, repair_views, transfer_views, views
 
 app_name = "tickets"
 
 urlpatterns = [
+    path("<int:pk>/transfer/", transfer_views.transfer, name="transfer"),
     path("<int:pk>/photos/", photo_views.upload, name="photo_upload"),
     path("photos/<int:photo_id>/", photo_views.read, name="photo_read"),
     path("<int:pk>/repair/<str:action>/", repair_views.repair_action, name="repair_action"),

@@ -18,6 +18,8 @@ from .query_forms import TicketQueryForm
 from .photo_forms import PhotoUploadForm
 from .photo_services import can_upload_photos
 from .repair_ui import repair_context
+from .transfer_forms import TicketTransferForm
+from .transfer_services import can_transfer_ticket
 from .services import (
     accept_and_assign_ticket,
     reject_ticket,
@@ -60,7 +62,9 @@ def ticket_list(request):
     )
     if request.user.role == "maintenance":
         assignment = TicketHistory.objects.filter(
-            ticket_id=OuterRef("pk"), event_type=TicketHistory.EventType.ASSIGNED,
+            ticket_id=OuterRef("pk"), event_type__in=(
+                TicketHistory.EventType.ASSIGNED, TicketHistory.EventType.TRANSFERRED,
+            ),
         ).order_by("-created_at", "-pk")
         tickets = tickets.annotate(
             latest_assigned_at=Subquery(assignment.values("created_at")[:1])
@@ -131,6 +135,8 @@ def ticket_detail_context(
     if can_manage_ticket(user):
         context.update(
             {
+                "can_transfer": can_transfer_ticket(user, ticket),
+                "transfer_form": TicketTransferForm(ticket=ticket, auto_id="transfer_%s"),
                 "priority_form": TicketPriorityForm(
                     initial={"priority": ticket.priority}
                 ),
