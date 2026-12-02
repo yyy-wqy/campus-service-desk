@@ -20,8 +20,23 @@ TERMINAL = {Ticket.Status.COMPLETED, Ticket.Status.CANCELLED, Ticket.Status.REJE
 
 
 def photo_storage():
+    """Resolve storage without creating directories or inspecting file ACLs."""
     root = outside_uploads(settings.PRIVATE_DOCUMENT_ROOT, [settings.MEDIA_ROOT])
-    return FileSystemStorage(location=private_directory(root / "ticket_photos"))
+    return FileSystemStorage(location=root / "ticket_photos")
+
+
+def prepare_photo_upload():
+    # Prepare only this directory before acquiring any business database lock.
+    # New files inherit its private ACL. Existing trees are repaired explicitly.
+    try:
+        private_directory(photo_storage().location, recursive=False)
+    except OSError as exc:
+        raise ValidationError({"photos": "照片目录暂时不可用，请稍后重试或联系管理员。"}) from exc
+
+
+def prepare_photo_storage():
+    """Explicit deployment/restore maintenance, never called from image reads."""
+    return private_directory(photo_storage().location)
 
 
 def can_upload_photos(actor, ticket):
@@ -73,6 +88,7 @@ def upload_photos(*, ticket_id, actor, uploads):
     photos = validate_photos(uploads)
     if not photos:
         raise ValidationError({"photos": "请选择至少一张照片。"})
+    prepare_photo_upload()
     def operation():
         with photo_write_batch() as saved, transaction.atomic(durable=True):
             ticket = lock_ticket_for_workflow(ticket_id)

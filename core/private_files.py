@@ -3,13 +3,13 @@ import os
 from pathlib import Path
 
 
-def private_directory(path):
+def private_directory(path, *, recursive=True):
     path = Path(path).resolve()
     path.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         from .windows_acl import secure_tree
 
-        secure_tree(path)
+        secure_tree(path, recursive=recursive)
     else:
         path.chmod(0o700)
     return path

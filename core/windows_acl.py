@@ -124,7 +124,7 @@ def matches_acl(actual, expected):
     return flags.startswith("D:P") and separator + rules == "(" + expected.split("(", 1)[1]
 
 
-def secure_tree(root):
+def secure_tree(root, *, recursive=True):
     api = SecurityAPI()
     allowed = tuple(dict.fromkeys((api.user_sid(), SYSTEM_SID)))
 
@@ -136,7 +136,7 @@ def secure_tree(root):
         flags = "OICI" if directory else ""
         rules = "".join(f"(A;{flags};FA;;;{sid})" for sid in allowed)
         api.replace_dacl(path, "D:P" + rules)
-        if directory:
+        if directory and recursive:
             for child in path.iterdir():
                 secure(child)
 

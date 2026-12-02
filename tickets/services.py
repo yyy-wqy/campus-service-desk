@@ -153,6 +153,9 @@ def create_ticket(**kwargs):
 
     from .photo_forms import validate_photos
     kwargs["validated_photos"] = validate_photos(kwargs.pop("photos", ()))
+    if kwargs["validated_photos"]:
+        from .photo_services import prepare_photo_upload
+        prepare_photo_upload()
     for attempt in range(5):
         try:
             return _create_ticket_once(**kwargs)

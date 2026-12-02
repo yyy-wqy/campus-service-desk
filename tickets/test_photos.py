@@ -44,6 +44,53 @@ class PhotoTests(PhotoStorageMixin, TicketFixtureMixin, TestCase):
     def create(self, count=1):
         return self.create_valid_ticket(photos=[image_upload() for _ in range(count)])
 
+    def test_storage_factory_and_repeated_reads_never_scan_or_repair_acl(self):
+        ticket = self.create()
+        photo = ticket.photos.get()
+        # More unrelated retained files must not add work to an image request.
+        root = Path(photo_storage().location)
+        for index in range(50):
+            (root / f"retained-{index}.png").write_bytes(b"unrelated")
+        self.client.force_login(self.student)
+        with patch("tickets.photo_services.private_directory", side_effect=AssertionError("ACL in read path")), patch.object(
+            Path, "iterdir", side_effect=AssertionError("directory scan in read path")
+        ):
+            for _ in range(3):
+                self.assertEqual(Path(photo_storage().location), root)
+                response = self.client.get(reverse("tickets:photo_read", args=[photo.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, (root / photo.storage_name).read_bytes())
+        self.assertEqual(photo.accesses.count(), 3)
+
+    def test_storage_factory_does_not_initialize_a_missing_directory(self):
+        self.assertFalse(self.private.exists())
+        photo_storage()
+        self.assertFalse(self.private.exists())
+
+    def test_upload_prepares_only_directory_before_ticket_write_lock(self):
+        from .photo_services import prepare_photo_upload
+        from .services import lock_ticket_for_workflow
+        ticket = self.create_valid_ticket()
+        prepared = []
+        def prepare():
+            prepare_photo_upload()
+            prepared.append(True)
+        def lock(ticket_id):
+            self.assertTrue(prepared)
+            return lock_ticket_for_workflow(ticket_id)
+        with patch("tickets.photo_services.prepare_photo_upload", side_effect=prepare), patch(
+            "tickets.photo_services.lock_ticket_for_workflow", side_effect=lock
+        ), patch.object(Path, "iterdir", side_effect=AssertionError("recursive upload initialization")):
+            upload_photos(ticket_id=ticket.pk, actor=self.student, uploads=[image_upload()])
+        self.assertEqual(ticket.photos.count(), 1)
+
+    def test_acl_preparation_failure_returns_field_error_without_saving_ticket(self):
+        with patch("tickets.photo_services.private_directory", side_effect=PermissionError("ACL unavailable")):
+            with self.assertRaises(ValidationError) as error:
+                self.create()
+        self.assertIn("photos", error.exception.message_dict)
+        self.assertFalse(Ticket.objects.exists())
+
     def test_actual_content_extensions_size_and_sanitization(self):
         for name, fmt in (("x.JPG", "JPEG"), ("x.jpeg", "JPEG"), ("x.png", "PNG")):
             self.assertEqual(len(validate_photos([image_upload(name, fmt)])), 1)
