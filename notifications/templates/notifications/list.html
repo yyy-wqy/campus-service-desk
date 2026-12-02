@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}通知中心｜校园智办{% endblock %}
+{% block content %}
+  <section class="page-heading">
+    <h1>通知中心</h1>
+    <p>未读 {{ unread_count }} 条。通知仅作提醒，处理结果以业务记录为准。</p>
+    <div class="form-actions">
+      <a class="button button-secondary" href="{% url 'notifications:list' %}">全部通知</a>
+      <a class="button button-secondary" href="{% url 'notifications:list' %}?unread=1">只看未读</a>
+    </div>
+  </section>
+  {% for notification in page_obj %}
+    <article class="surface-card notification-card">
+      <h2>{{ notification.event.get_kind_display }}</h2>
+      <p>{{ notification.created_at|date:'Y-m-d H:i' }} · {% if notification.read_at %}已读{% else %}未读{% endif %}</p>
+      <div class="form-actions">
+        <a class="button button-secondary" href="{% url 'notifications:detail' notification.pk %}">查看通知</a>
+        {% if not notification.read_at %}
+          <form method="post" action="{% url 'notifications:read' notification.pk %}">{% csrf_token %}<button class="button button-secondary" type="submit">标记已读</button></form>
+        {% endif %}
+      </div>
+    </article>
+  {% empty %}<div class="empty-state"><h2>暂无通知</h2></div>{% endfor %}
+  <nav class="form-actions" aria-label="通知分页">
+    {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}{% if unread_only %}&amp;unread=1{% endif %}">上一页</a>{% endif %}
+    <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}{% if unread_only %}&amp;unread=1{% endif %}">下一页</a>{% endif %}
+  </nav>
+{% endblock %}

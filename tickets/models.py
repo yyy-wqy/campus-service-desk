@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 
 class TicketDailySequence(models.Model):
@@ -358,7 +358,11 @@ class TicketHistory(models.Model):
     def save(self, *args, **kwargs):
         if self.pk:
             raise ValidationError("工单历史只能追加，不能更新。")
-        return super().save(*args, **kwargs)
+        with transaction.atomic():
+            result = super().save(*args, **kwargs)
+            from notifications.events import publish_history
+            publish_history(self)
+            return result
 
     def delete(self, *args, **kwargs):
         raise ValidationError("工单历史只能追加，不能删除。")

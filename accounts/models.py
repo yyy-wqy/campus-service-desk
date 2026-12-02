@@ -1,5 +1,5 @@
 from django.contrib.auth.models import AbstractUser
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower, Trim
 
 from .contact_validation import normalize_email, normalize_phone
@@ -67,6 +67,13 @@ class TeacherReview(models.Model):
     reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            result = super().save(*args, **kwargs)
+            from notifications.events import publish_review
+            publish_review(self)
+            return result
+
 
 class LoginProtection(models.Model):
     username = models.CharField(max_length=150, unique=True)
@@ -122,6 +129,13 @@ class MaintenanceReview(models.Model):
     reason = models.TextField(blank=True)
     materials = models.ManyToManyField(MaintenanceMaterial)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            result = super().save(*args, **kwargs)
+            from notifications.events import publish_review
+            publish_review(self)
+            return result
 
 
 class MaintenanceDeactivation(models.Model):

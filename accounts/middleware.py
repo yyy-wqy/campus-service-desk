@@ -22,7 +22,7 @@ class BusinessAccessMiddleware(MiddlewareMixin):
             "accounts:password_reset_confirm", "accounts:password_reset_complete",
         }:
             return None
-        if match.namespace not in {"core", "accounts", "tickets", "locations", "chat", "admin"}:
+        if match.namespace not in {"core", "accounts", "tickets", "locations", "chat", "admin", "notifications"}:
             return None
         user = request.user
         session_user_id = request.session.get(SESSION_KEY)
@@ -36,8 +36,11 @@ class BusinessAccessMiddleware(MiddlewareMixin):
             logout(request)
             return HttpResponseForbidden("账号已停用，请联系管理员。")
         if not user.is_authenticated:
-            if match.namespace in {"accounts", "tickets", "locations", "chat"}:
+            if match.namespace in {"accounts", "tickets", "locations", "chat", "notifications"}:
                 return redirect_to_login(request.get_full_path())
+            return None
+        if (match.namespace == "notifications" and user.role in User.Role.values
+                and user.approval_status in User.ApprovalStatus.values):
             return None
         if user.role == User.Role.MAINTENANCE and not user.can_handle_maintenance:
             if match.view_name in {

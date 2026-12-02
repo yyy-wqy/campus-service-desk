@@ -131,6 +131,7 @@ class RegistrationForm(UserCreationForm):
 
 
 class AccountAuthenticationForm(AuthenticationForm):
+    allow_notification_access = False
     def clean(self):
         from .login_protection import protected_clean
         return protected_clean(self, super().clean)
@@ -165,6 +166,8 @@ class AccountAuthenticationForm(AuthenticationForm):
             raise ValidationError(
                 "账号角色异常，请联系管理员。", code="invalid_role"
             )
+        if self.allow_notification_access and user.approval_status in User.ApprovalStatus.values:
+            return
         if user.role == User.Role.MAINTENANCE:
             from .models import MaintenanceApplication
             if user.approval_status == "pending" and MaintenanceApplication.objects.filter(worker=user, status__in=["draft", "needs_more"]).exists():
@@ -180,3 +183,8 @@ class AccountAuthenticationForm(AuthenticationForm):
             )
         if user.approval_status != User.ApprovalStatus.APPROVED:
             raise ValidationError("账号状态异常，请联系管理员。", code="invalid_status")
+
+
+class PortalAuthenticationForm(AccountAuthenticationForm):
+    """Allow valid active accounts to sign into their restricted notification area."""
+    allow_notification_access = True

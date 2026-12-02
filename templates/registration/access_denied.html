@@ -17,6 +17,7 @@
       账号状态异常，请联系管理员。
     {% endif %}
   </div>
+  <p><a href="{% url 'notifications:list' %}">查看本人通知</a></p>
   <form class="login-form" method="post" action="{% url 'accounts:logout' %}">
     {% csrf_token %}<button class="button button-primary button-wide" type="submit">退出登录</button>
   </form>
