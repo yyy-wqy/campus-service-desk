@@ -150,6 +150,22 @@ class LogRetentionTests(SimpleTestCase):
 
 @skipUnless(os.name == "nt", "Windows DACL regression")
 class PrivateWindowsDirectoryTests(SimpleTestCase):
+    def test_directory_only_preparation_does_not_enumerate_children_and_new_files_are_private(self):
+        from .windows_acl import SecurityAPI
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / "photos"
+            with patch.object(Path, "iterdir", side_effect=AssertionError("No recursive scan")):
+                private_directory(root, recursive=False)
+            file = root / "new.png"
+            file.write_bytes(b"new private file")
+            api = SecurityAPI()
+            for path in (root, file):
+                dacl = api.file_dacl(path)
+                self.assertNotIn(";;;WD)", dacl)
+                self.assertIn(";;;SY)", dacl)
+                self.assertIn(api.user_sid(), dacl)
+
     def test_existing_directory_and_file_lose_explicit_everyone_permissions(self):
         from .windows_acl import SecurityAPI
 
