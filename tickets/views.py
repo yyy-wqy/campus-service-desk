@@ -150,6 +150,10 @@ def ticket_detail_context(
     from chat.services import participant, writable
     context["can_read_chat"] = participant(user, ticket) is not None
     context["can_send_chat"] = writable(ticket)
+    from .rating_services import rating_context
+    from .rating_views import RatingForm, HideForm
+    context.update(rating_context(user, ticket))
+    context.update(rating_form=RatingForm(), hide_form=HideForm())
     return context
 
 
