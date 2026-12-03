@@ -399,8 +399,9 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
             self.client.logout()
             if user_status != "approved":
                 LoginProtection.objects.all().delete()
-                self.assertEqual(self.login_worker().status_code, 200)
-                self.assertNotIn(SESSION_KEY, self.client.session)
+                self.assertRedirects(self.login_worker(), reverse("notifications:list"))
+                self.assertIn(SESSION_KEY, self.client.session)
+                self.assertEqual(self.client.get("/business/").status_code, 403)
         Application.objects.filter(pk=self.app.pk).update(status="approved")
         User.objects.filter(pk=self.worker.pk).update(approval_status="approved")
         self.assertRedirects(self.login_worker(), "/business/")

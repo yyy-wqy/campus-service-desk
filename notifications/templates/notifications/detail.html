@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}通知详情｜校园智办{% endblock %}
+{% block content %}
+  <section class="surface-card">
+    <h1>{{ notification.event.get_kind_display }}</h1>
+    <p>{{ notification.created_at|date:'Y-m-d H:i' }}</p>
+    <p>请进入相关页面查看最新业务记录。</p>
+    {% if notification.event.kind == "review" %}<p>当前审核状态：{{ user.get_approval_status_display }}</p><p>{{ user.approval_reason }}</p>{% endif %}
+    <div class="form-actions">
+      <a class="button button-primary" href="{% url 'notifications:open' notification.pk %}">前往处理</a>
+      {% if not notification.read_at %}<form method="post" action="{% url 'notifications:read' notification.pk %}">{% csrf_token %}<button class="button button-secondary" type="submit">标记已读</button></form>{% endif %}
+      <a class="button button-secondary" href="{% url 'notifications:list' %}">返回通知中心</a>
+    </div>
+  </section>
+{% endblock %}

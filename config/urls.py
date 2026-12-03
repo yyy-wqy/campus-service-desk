@@ -26,6 +26,7 @@ urlpatterns = [
     path("locations/", include("locations.urls")),
     path("tickets/", include("tickets.urls")),
     path("chat/", include("chat.urls")),
+    path("notifications/", include("notifications.urls")),
     path("admin/", admin.site.urls),
 ]
 

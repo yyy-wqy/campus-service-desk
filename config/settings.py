@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "locations.apps.LocationsConfig",
     "tickets.apps.TicketsConfig",
     "chat.apps.ChatConfig",
+    "notifications.apps.NotificationsConfig",
 ]
 
 MIDDLEWARE = [
@@ -76,6 +77,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "notifications.context_processors.unread_notifications",
             ],
         },
     },
