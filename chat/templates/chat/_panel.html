@@ -1,0 +1,16 @@
+{% load static %}
+{% if can_read_chat %}
+<section class="surface-card" id="ticket-chat" data-url="{% url 'chat:messages' ticket.pk %}">
+  <h2>工单沟通</h2>
+  <p>仅报修人与当前维修人员可参与。聊天不替代维修结果或工单确认。</p>
+  <ol id="chat-messages" class="chat-history" aria-label="聊天历史" aria-live="polite" tabindex="0"></ol>
+  <p id="chat-status" role="status">正在加载聊天…</p>
+  <form id="chat-form">
+    {% csrf_token %}
+    <label for="chat-content">文字消息（最多2000字）</label>
+    <textarea id="chat-content" name="content" maxlength="2000" required rows="3" disabled></textarea>
+    <button class="button" id="chat-send" type="submit" disabled>发送</button>
+  </form>
+  <script src="{% static 'js/chat.js' %}" defer></script>
+</section>
+{% endif %}

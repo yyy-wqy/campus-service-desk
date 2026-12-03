@@ -1,0 +1,234 @@
+"""Isolated, real two-session browser validation and backup/restore drill.
+
+Run: python -m tools.validation.chat --browser-path <msedge.exe>
+Requires requirements-validation.txt. Never uses the working application database.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import platform
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--browser-path", default=r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+    parser.add_argument("--verify-restored", type=Path)
+    args = parser.parse_args()
+    os.environ.setdefault("VALIDATION_ROOT", str(Path(".runtime/validation") / time.strftime("run-chat-%Y%m%d-%H%M%S")))
+    os.environ["VALIDATION_ROOT"] = str(Path(os.environ["VALIDATION_ROOT"]).resolve())
+    os.environ["DJANGO_SETTINGS_MODULE"] = "tools.validation.settings"
+    os.environ["DJANGO_ALLOWED_HOSTS"] = "127.0.0.1,localhost,testserver"
+    import django
+    django.setup()
+    from django.conf import settings
+    from django.core.exceptions import PermissionDenied
+    from django.core.management import call_command
+    from django.db import connection, close_old_connections
+    from django.utils import timezone
+    from accounts.models import User, MaintenanceApplication
+    from chat.models import ChatMessage, ChatNotificationEvent
+    from chat.services import read_messages
+    from core.backups import create_backup, restore_backup
+    from core.operational_logging import DailyJSONHandler
+    from core.private_files import private_directory
+    from locations.models import Building, FaultCategory
+    from tickets.cancellations import submit_cancellation, review_cancellation
+    from tickets.models import Ticket
+    from tickets.repair_services import start_repair, submit_repair_result, confirm_repair_result
+    from tickets.services import create_ticket, accept_and_assign_ticket
+    from tickets.transfer_services import transfer_ticket
+
+    if args.verify_restored:
+        fixture = json.loads(args.verify_restored.read_text(encoding="utf-8"))
+        assert ChatMessage.objects.count() == fixture["message_count"]
+        assert ChatNotificationEvent.objects.count() == fixture["message_count"]
+        assert ChatMessage.objects.filter(content=fixture["first_message"]).exists()
+        reporter = User.objects.get(username="chat-student")
+        worker = User.objects.get(username="chat-worker-new")
+        old = User.objects.get(username="chat-worker")
+        for actor in (reporter, worker):
+            history = read_messages(ticket_id=fixture["ticket"], actor=actor)
+            assert len(history["messages"]) == fixture["message_count"]
+            assert history["can_send"] is False
+        try:
+            read_messages(ticket_id=fixture["ticket"], actor=old)
+        except PermissionDenied:
+            pass
+        else:
+            raise AssertionError("Restored assignment permissions are incorrect")
+        print("Restored chat history, notification events and permissions verified")
+        return
+
+    root = private_directory(settings.VALIDATION_ROOT)
+    if Path(settings.DATABASES["default"]["NAME"]).exists():
+        raise ValueError("Choose a fresh VALIDATION_ROOT run-* directory")
+    call_command("migrate", interactive=False, verbosity=0)
+    password = secrets.token_urlsafe(24)
+    users = {}
+    for index, (name, role) in enumerate((("student", "student"), ("worker", "maintenance"),
+                                         ("worker-new", "maintenance"), ("admin", "admin"))):
+        user = User.objects.create_user(username=f"chat-{name}", password=password, role=role,
+                                        approval_status="approved", phone=f"1390000000{index}", real_name=f"聊天验收{name}")
+        users[name] = user
+        if role == "maintenance":
+            MaintenanceApplication.objects.create(worker=user, status="approved")
+    building = Building.objects.create(name="聊天验收楼", building_type="teach")
+    category = FaultCategory.objects.create(name="聊天验收灯具")
+    ticket = create_ticket(reporter=users["student"], building=building, fault_category=category,
+                           title="聊天验收", description="灯具损坏", location_kind="room", room_number="A101")
+    ticket = accept_and_assign_ticket(ticket=ticket, actor=users["admin"], worker=users["worker"])
+    with socket.socket() as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        port = reserve.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    result = {"platform": platform.platform(), "date": timezone.localdate().isoformat(), "transport": "HTTP short polling, 1000ms",
+              "network": "loopback HTTP, headless pages with background timer throttling disabled", "samples_ms": [], "checks": []}
+    def db_call(action):
+        # Playwright's sync API runs an asyncio loop on this thread. Keep ORM
+        # work on its own synchronous thread, without disabling Django guards.
+        def call():
+            close_old_connections()
+            try:
+                return action()
+            finally:
+                close_old_connections()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(call).result()
+    log = (root / "server.log").open("w", encoding="utf-8")
+    server = subprocess.Popen([sys.executable, "manage.py", "runserver", f"127.0.0.1:{port}", "--noreload", "--insecure"],
+                              stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy(),
+                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    try:
+        for attempt in range(100):
+            try:
+                with urlopen(base + "/accounts/login/", timeout=1):
+                    break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            raise RuntimeError("Validation server did not start; inspect server.log")
+        from playwright.sync_api import sync_playwright, expect
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=args.browser_path, headless=True,
+                                         args=["--disable-background-timer-throttling", "--disable-renderer-backgrounding"])
+            result["browser"] = browser.version
+            contexts = [browser.new_context(viewport={"width": 1366, "height": 1000}) for _ in range(3)]
+            student, worker, new_worker = [c.new_page() for c in contexts]
+            def login(page, name):
+                page.goto(base + "/accounts/login/")
+                page.locator('[name="username"]').fill(f"chat-{name}")
+                page.locator('[name="password"]').fill(password)
+                page.locator('form.login-form button[type="submit"]').click()
+                page.wait_for_url(base + "/")
+                page.goto(f"{base}/tickets/{ticket.pk}/")
+                expect(page.locator("#chat-content")).to_be_enabled()
+            login(student, "student")
+            login(worker, "worker")
+            # Delay between samples shifts send times across polling phases.
+            for index in range(40):
+                sender, receiver = (student, worker) if index % 2 == 0 else (worker, student)
+                content = f"端到端样本-{index:02d}"
+                sender.locator("#chat-content").fill(content)
+                start = time.perf_counter()
+                with sender.expect_response(lambda r: r.request.method == "POST" and "/messages/" in r.url) as sent:
+                    sender.locator("#chat-send").click()
+                assert sent.value.status == 201
+                expect(receiver.locator("#chat-messages").get_by_text(content, exact=True)).to_be_visible(timeout=5000)
+                result["samples_ms"].append(round((time.perf_counter() - start) * 1000, 2))
+                time.sleep(0.037)
+            result["p95_ms"] = sorted(result["samples_ms"])[math.ceil(0.95 * len(result["samples_ms"])) - 1]
+            assert result["p95_ms"] <= 3000, result
+            result["checks"].append("40 bidirectional UI submissions; receiver DOM visible; P95 <= 3000ms")
+            # Simulate a committed POST whose response is lost, then retry via UI.
+            def lose_response(route):
+                if route.request.method == "POST":
+                    route.fetch()
+                    route.abort("failed")
+                else:
+                    route.continue_()
+            student.route("**/chat/*/messages/", lose_response)
+            student.locator("#chat-content").fill("丢失响应重试")
+            student.locator("#chat-send").click()
+            expect(student.locator("#chat-status")).to_contain_text("草稿已保留")
+            expect(student.locator("#chat-content")).to_have_value("丢失响应重试")
+            student.unroute("**/chat/*/messages/", lose_response)
+            student.locator("#chat-send").click()
+            expect(student.locator("#chat-content")).to_have_value("")
+            assert db_call(lambda: ChatMessage.objects.filter(content="丢失响应重试").count()) == 1
+            result["checks"].append("lost response retains draft and retries without duplicate")
+            xss = "<script>window.chatXss=1</script>"
+            student.locator("#chat-content").fill(xss)
+            student.locator("#chat-send").click()
+            expect(worker.locator("#chat-messages").get_by_text(xss, exact=True)).to_be_visible()
+            assert worker.evaluate("window.chatXss === undefined")
+            worker.reload()
+            expect(worker.locator("#chat-messages li")).to_have_count(42)
+            student.screenshot(path=str(root / "chat.png"), full_page=True)
+            result["checks"].append("XSS rendered as text; refresh restores full history")
+            ticket = db_call(lambda: transfer_ticket(ticket_id=ticket.pk, actor=users["admin"], worker=users["worker-new"],
+                                     reason="浏览器验收换班", version=ticket.repair_version))
+            expect(worker.locator("#chat-status")).to_contain_text("权限已失效", timeout=5000)
+            expect(worker.locator("#chat-messages li")).to_have_count(0)
+            expect(worker.locator("#chat-content")).to_be_disabled()
+            login(new_worker, "worker-new")
+            expect(new_worker.locator("#chat-messages li")).to_have_count(42)
+            result["checks"].append("existing old worker session revoked and cleared; new worker sees history")
+            application = db_call(lambda: submit_cancellation(ticket=ticket, actor=users["student"]))
+            expect(student.locator("#chat-content")).to_be_disabled()
+            db_call(lambda: review_cancellation(application=application, actor=users["admin"], decision="rejected", reason="继续维修"))
+            expect(student.locator("#chat-content")).to_be_enabled()
+            db_call(ticket.refresh_from_db)
+            ticket = db_call(lambda: start_repair(ticket_id=ticket.pk, actor=users["worker-new"], version=ticket.repair_version))
+            ticket = db_call(lambda: submit_repair_result(ticket_id=ticket.pk, actor=users["worker-new"], version=ticket.repair_version, content="已修复"))
+            result_id = db_call(lambda: ticket.repair_results.order_by("-pk").first().pk)
+            ticket = db_call(lambda: confirm_repair_result(ticket_id=ticket.pk, actor=users["student"], version=ticket.repair_version,
+                                                          result_id=result_id, decision="resolved", reason=""))
+            expect(student.locator("#chat-content")).to_be_disabled()
+            expect(new_worker.locator("#chat-content")).to_be_disabled()
+            result["checks"].append("cancel-pending freezes; rejection reopens; formal completion makes both sessions read-only")
+            db_call(lambda: User.objects.filter(pk=users["student"].pk).update(is_active=False))
+            expect(student.locator("#chat-messages li")).to_have_count(0, timeout=5000)
+            result["checks"].append("disabled account's existing polling session loses history")
+            db_call(lambda: User.objects.filter(pk=users["student"].pk).update(is_active=True))
+            browser.close()
+    finally:
+        server.terminate()
+        server.wait(timeout=15)
+        log.close()
+
+    # Retention evidence: synthetic closed ticket and first message aged 330 days.
+    aged = timezone.now() - timedelta(days=330)
+    Ticket.objects.filter(pk=ticket.pk).update(updated_at=aged)
+    with connection.cursor() as cursor:
+        cursor.execute("UPDATE chat_chatmessage SET created_at=%s WHERE id=%s", [aged, ChatMessage.objects.first().pk])
+    old_log = private_directory(settings.LOG_ROOT) / "application-2000-01-01.jsonl"
+    old_log.write_text("old synthetic log", encoding="utf-8")
+    DailyJSONHandler("application").emit(logging.LogRecord("operations", logging.INFO, "", 0, "retention_drill", (), None))
+    assert not old_log.exists()
+    fixture_path = root / "restore-fixture.json"
+    fixture_path.write_text(json.dumps({"ticket": ticket.pk, "message_count": ChatMessage.objects.count(),
+                                        "first_message": "端到端样本-00"}), encoding="utf-8")
+    snapshot = create_backup()
+    destination = root.parent / (root.name + "-restored")
+    restore_backup(snapshot, destination)
+    env = os.environ.copy()
+    env["VALIDATION_ROOT"] = str(destination)
+    subprocess.run([sys.executable, "-m", "tools.validation.chat", "--verify-restored", str(fixture_path)], env=env, check=True)
+    result["checks"].append("330-day-old chat survives log rotation, real backup and isolated restore; permissions and events preserved")
+    (root / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"root": str(root), "p95_ms": result["p95_ms"], "samples": len(result["samples_ms"]), "checks": result["checks"]}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

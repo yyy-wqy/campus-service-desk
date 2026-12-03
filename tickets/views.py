@@ -147,6 +147,9 @@ def ticket_detail_context(
     context.update(
         repair_context(user, ticket, bound_form=repair_form, action=repair_action)
     )
+    from chat.services import participant, writable
+    context["can_read_chat"] = participant(user, ticket) is not None
+    context["can_send_chat"] = writable(ticket)
     return context
 
 
