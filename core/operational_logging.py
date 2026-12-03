@@ -47,7 +47,7 @@ class DailyJSONHandler(logging.Handler):
             "time": timezone.now().isoformat(), "level": record.levelname,
             "event": getattr(record, "event", "framework_event"), "logger": record.name,
         }
-        for key in ("route", "method", "status", "user_id", "account_hash", "duration_ms"):
+        for key in ("route", "method", "status", "user_id", "account_hash", "duration_ms", "notification_event_key"):
             if hasattr(record, key):
                 item[key] = getattr(record, key)
         if record.exc_info and record.exc_info[1]:

@@ -203,8 +203,10 @@ class PasswordRecoveryTests(TestCase):
                 self.assertTrue(page.context["validlink"])
                 self.client.post(page.request["PATH_INFO"], {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD})
                 response = self.client.post(reverse("accounts:login"), {"username": self.user.username, "password": NEW_PASSWORD})
-                self.assertEqual(response.status_code, 200)
-                self.assertNotIn(SESSION_KEY, self.client.session)
+                self.assertRedirects(response, reverse("notifications:list"))
+                self.assertIn(SESSION_KEY, self.client.session)
+                self.assertEqual(self.client.get(reverse("tickets:list")).status_code, 403)
+                self.client.logout()
                 self.user.refresh_from_db()
                 self.assertEqual((self.user.role, self.user.approval_status), ("teacher", status))
 

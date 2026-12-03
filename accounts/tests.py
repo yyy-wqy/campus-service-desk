@@ -19,6 +19,7 @@ def business_page(request):
 # Exercise the middleware against a real resolved business endpoint, without
 # adding placeholder business pages to the application.
 urlpatterns = [
+    path("notifications/", include("notifications.urls")),
     path("accounts/", include((account_urls + [path("protected/", business_page)], "accounts"))),
     path("", include("core.urls")),
     path("business/", include(([path("", business_page, name="test")], "tickets"))),
@@ -163,20 +164,24 @@ class LoginTests(TestCase):
         self.assertContains(response, "账号角色异常")
         self.assertNotIn(SESSION_KEY, self.client.session)
 
-    def test_pending_and_rejected_accounts_cannot_log_in(self):
+    def test_pending_and_rejected_accounts_can_only_enter_notifications(self):
         for role in ("teacher", "maintenance"):
-            for status, text in (("pending", "账号待审核"), ("rejected", "账号审核未通过")):
+            for status in ("pending", "rejected"):
                 with self.subTest(role=role, status=status):
                     User.objects.filter(username=role).update(approval_status=status, approval_reason="请核实工号")
                     response = self.login(role, role="admin")
-                    self.assertContains(response, text)
-                    if status == "rejected":
-                        self.assertContains(response, "请核实工号")
-                    self.assertNotIn(SESSION_KEY, self.client.session)
+                    self.assertRedirects(response, reverse("notifications:list"))
+                    self.assertIn(SESSION_KEY, self.client.session)
+                    self.assertEqual(self.client.get(reverse("core:home")).status_code, 403)
+                    self.client.logout()
 
     def test_rejection_reason_is_escaped(self):
         User.objects.filter(username="teacher").update(approval_status="rejected", approval_reason="<script>alert(1)</script>")
-        response = self.login("teacher")
+        self.login("teacher")
+        from notifications.services import deliver
+        user = User.objects.get(username="teacher")
+        event = deliver(event_key="test-review-reason", kind="review", recipient_ids=[user.pk], account_id=user.pk)
+        response = self.client.get(reverse("notifications:detail", args=[event.deliveries.get().pk]))
         self.assertNotContains(response, "<script>alert(1)</script>")
         self.assertContains(response, "&lt;script&gt;")
 
@@ -305,7 +310,13 @@ class LoginFailureMessageTests(TestCase):
                 User.objects.filter(pk=self.user.pk).update(
                     **{"approval_status": "approved", "role": "teacher", **extra}
                 )
-                self.assert_login_failure(self.user.username, PASSWORD, code=code)
+                if code in {"pending", "rejected"}:
+                    response = self.client.post(reverse("accounts:login"), {"username": self.user.username, "password": PASSWORD})
+                    self.assertRedirects(response, reverse("notifications:list"))
+                    self.assertEqual(self.client.get(reverse("core:home")).status_code, 403)
+                    self.client.logout()
+                else:
+                    self.assert_login_failure(self.user.username, PASSWORD, code=code)
 
     def test_missing_credentials_still_show_required_field_errors(self):
         for username, password in (("", PASSWORD), (self.user.username, ""), ("", "")):

@@ -4,7 +4,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
-from .forms import AccountAuthenticationForm, RegistrationForm
+from .forms import PortalAuthenticationForm, RegistrationForm
 from .models import User
 from .contact_validation import add_contact_conflict_errors
 from .database_retry import retry_sqlite_lock
@@ -34,7 +34,7 @@ def register(request):
             elif user.approval_status == User.ApprovalStatus.APPROVED:
                 messages.success(request, "注册成功，请使用账号和密码登录。")
             else:
-                messages.success(request, "注册成功，账号待审核。管理员审核通过后即可登录。")
+                messages.success(request, "注册成功，账号待审核。可登录查看本人通知，审核通过后可进入报修业务。")
             if user.role == User.Role.MAINTENANCE:
                 messages.success(request, f"你的维修登录账号是：{user.username}，请妥善保存。单位编号不是登录账号。")
             return redirect("accounts:login")
@@ -42,14 +42,19 @@ def register(request):
 
 
 class AccountLoginView(LoginView):
-    authentication_form = AccountAuthenticationForm
+    authentication_form = PortalAuthenticationForm
     template_name = "registration/login.html"
 
     def get_success_url(self):
         user = self.request.user
+        from django.urls import reverse
         if user.role == User.Role.MAINTENANCE and not user.can_handle_maintenance:
-            from django.urls import reverse
-            return reverse("accounts:qualifications")
+            from .models import MaintenanceApplication
+            if MaintenanceApplication.objects.filter(worker=user, status__in=["draft", "needs_more"]).exists():
+                return reverse("accounts:qualifications")
+            return reverse("notifications:list")
+        if user.approval_status != User.ApprovalStatus.APPROVED:
+            return reverse("notifications:list")
         return super().get_success_url()
 
 
