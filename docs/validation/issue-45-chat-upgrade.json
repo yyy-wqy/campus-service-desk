@@ -1,0 +1,12 @@
+{
+  "messages_preserved": 3,
+  "canonical_events": 3,
+  "deliveries": 2,
+  "checks": [
+    "original recipients preserved after transfer",
+    "already delivered event not duplicated",
+    "inactive recipient skipped",
+    "legacy rows preserved in read-only archive; no second delivery path",
+    "schema rollback restores original rows; forward replay does not duplicate deliveries"
+  ]
+}
