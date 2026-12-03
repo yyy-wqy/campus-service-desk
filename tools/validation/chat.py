@@ -28,7 +28,7 @@ def main():
     os.environ.setdefault("VALIDATION_ROOT", str(Path(".runtime/validation") / time.strftime("run-chat-%Y%m%d-%H%M%S")))
     os.environ["VALIDATION_ROOT"] = str(Path(os.environ["VALIDATION_ROOT"]).resolve())
     os.environ["DJANGO_SETTINGS_MODULE"] = "tools.validation.settings"
-    os.environ["DJANGO_ALLOWED_HOSTS"] = "127.0.0.1,localhost,testserver"
+    os.environ["DJANGO_ALLOWED_HOSTS"] = "127.0.0.1,localhost,testserver,campus-chat.test"
     import django
     django.setup()
     from django.conf import settings
@@ -37,7 +37,8 @@ def main():
     from django.db import connection, close_old_connections
     from django.utils import timezone
     from accounts.models import User, MaintenanceApplication
-    from chat.models import ChatMessage, ChatNotificationEvent
+    from chat.models import ChatMessage
+    from notifications.models import Notification, NotificationEvent
     from chat.services import read_messages
     from core.backups import create_backup, restore_backup
     from core.operational_logging import DailyJSONHandler
@@ -52,7 +53,8 @@ def main():
     if args.verify_restored:
         fixture = json.loads(args.verify_restored.read_text(encoding="utf-8"))
         assert ChatMessage.objects.count() == fixture["message_count"]
-        assert ChatNotificationEvent.objects.count() == fixture["message_count"]
+        assert NotificationEvent.objects.filter(kind="chat").count() == fixture["message_count"]
+        assert Notification.objects.filter(event__kind="chat").count() == fixture["message_count"]
         assert ChatMessage.objects.filter(content=fixture["first_message"]).exists()
         reporter = User.objects.get(username="chat-student")
         worker = User.objects.get(username="chat-worker-new")
@@ -91,9 +93,9 @@ def main():
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         port = reserve.getsockname()[1]
-    base = f"http://127.0.0.1:{port}"
+    base = f"http://campus-chat.test:{port}"
     result = {"platform": platform.platform(), "date": timezone.localdate().isoformat(), "transport": "HTTP short polling, 1000ms",
-              "network": "loopback HTTP, headless pages with background timer throttling disabled", "samples_ms": [], "checks": []}
+              "network": "non-secure HTTP campus-chat.test mapped to loopback, headless pages with background timer throttling disabled", "samples_ms": [], "checks": []}
     def db_call(action):
         # Playwright's sync API runs an asyncio loop on this thread. Keep ORM
         # work on its own synchronous thread, without disabling Django guards.
@@ -112,7 +114,7 @@ def main():
     try:
         for attempt in range(100):
             try:
-                with urlopen(base + "/accounts/login/", timeout=1):
+                with urlopen(f"http://127.0.0.1:{port}/accounts/login/", timeout=1):
                     break
             except OSError:
                 time.sleep(0.2)
@@ -121,7 +123,8 @@ def main():
         from playwright.sync_api import sync_playwright, expect
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=args.browser_path, headless=True,
-                                         args=["--disable-background-timer-throttling", "--disable-renderer-backgrounding"])
+                                         args=["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                                               "--host-resolver-rules=MAP campus-chat.test 127.0.0.1", "--no-proxy-server"])
             result["browser"] = browser.version
             contexts = [browser.new_context(viewport={"width": 1366, "height": 1000}) for _ in range(3)]
             student, worker, new_worker = [c.new_page() for c in contexts]
@@ -135,6 +138,15 @@ def main():
                 expect(page.locator("#chat-content")).to_be_enabled()
             login(student, "student")
             login(worker, "worker")
+            assert student.evaluate("!window.isSecureContext && typeof crypto.randomUUID === 'undefined'")
+            student.evaluate("() => { window.originalChatId = window.createChatMessageId; window.createChatMessageId = () => { throw new Error('随机数测试失败'); }; }")
+            student.locator("#chat-content").fill("消息标识失败保留草稿")
+            student.locator("#chat-send").click()
+            expect(student.locator("#chat-status")).to_contain_text("发送未开始，草稿已保留")
+            expect(student.locator("#chat-content")).to_have_value("消息标识失败保留草稿")
+            student.evaluate("() => { window.createChatMessageId = window.originalChatId; }")
+            student.locator("#chat-content").fill("")
+            result["checks"].append("actual non-secure HTTP has no crypto.randomUUID; ID failure retains draft; secure random fallback sends successfully")
             # Delay between samples shifts send times across polling phases.
             for index in range(40):
                 sender, receiver = (student, worker) if index % 2 == 0 else (worker, student)
@@ -153,7 +165,10 @@ def main():
             # Simulate a committed POST whose response is lost, then retry via UI.
             def lose_response(route):
                 if route.request.method == "POST":
-                    route.fetch()
+                    headers = route.request.all_headers()
+                    headers["host"] = f"campus-chat.test:{port}"
+                    forwarded = route.fetch(url=route.request.url.replace("campus-chat.test", "127.0.0.1"), headers=headers)
+                    assert forwarded.status == 201
                     route.abort("failed")
                 else:
                     route.continue_()

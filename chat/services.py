@@ -7,7 +7,8 @@ from accounts.models import User
 from tickets.models import Ticket
 from tickets.permissions import current_business_user
 from tickets.services import _run_ticket_operation, lock_ticket_for_workflow
-from .models import ChatMessage, ChatNotificationEvent
+from notifications.events import notify_chat_message
+from .models import ChatMessage
 
 WRITABLE = {Ticket.Status.PENDING_WORK, Ticket.Status.IN_PROGRESS, Ticket.Status.PENDING_CONFIRMATION}
 
@@ -70,7 +71,6 @@ def send_message(*, ticket_id, actor, content, client_id):
             if not writable(ticket):
                 raise ValidationError("当前工单只可查看历史，不能发送。")
             message = ChatMessage.objects.create(ticket=ticket, sender=current, content=content, client_id=client_id)
-            recipient_id = ticket.current_assignee_id if current.pk == ticket.reporter_id else ticket.reporter_id
-            ChatNotificationEvent.objects.create(message=message, recipient_id=recipient_id)
+            notify_chat_message(message)
             return serialize(message), True
     return _run_ticket_operation(operation)

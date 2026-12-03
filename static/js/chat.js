@@ -8,7 +8,7 @@
   const input = document.getElementById('chat-content');
   const button = document.getElementById('chat-send');
   const seen = new Set();
-  let cursor = 0, stopped = false, writable = false, sending = false, retry = null;
+  let cursor = 0, stopped = false, writable = false, sending = false, retry = null, sendError = '';
   const controls = () => { input.disabled = stopped || !writable || sending; button.disabled = input.disabled; };
   function append(message) {
     if (seen.has(message.id)) return;
@@ -46,7 +46,7 @@
       if (stopped) return;
       data.messages.forEach(message => { append(message); cursor = Math.max(cursor, message.id); });
       writable = data.can_send;
-      status.textContent = data.notice || (retry ? '上次发送未确认，点击发送可安全重试。' : '聊天已连接');
+      status.textContent = data.notice || sendError || (retry ? '上次发送未确认，点击发送可安全重试。' : '聊天已连接');
       controls();
       if (data.has_more) delay = 0;
     } catch (error) {
@@ -59,15 +59,21 @@
     if (sending || stopped || !writable) return;
     const content = input.value.trim();
     if (!content || Array.from(content).length > 2000) { status.textContent = '请填写1至2000字的文字消息。'; return; }
-    if (!retry || retry.content !== content) retry = {content, id: crypto.randomUUID()};
-    sending = true; controls();
+    try {
+      if (!retry || retry.content !== content) retry = {content, id: createChatMessageId(globalThis.crypto)};
+    } catch (error) {
+      sendError = `${error.message} 发送未开始，草稿已保留。`;
+      status.textContent = sendError;
+      return;
+    }
+    sendError = ''; sending = true; controls();
     try {
       const data = await request(panel.dataset.url, {method: 'POST',
         headers: {'X-CSRFToken': form.querySelector('[name=csrfmiddlewaretoken]').value},
         body: new URLSearchParams({content, client_id: retry.id})});
       if (stopped) return;
       append(data.message); input.value = ''; retry = null; status.textContent = '发送成功';
-    } catch (error) { status.textContent = `${error.message} 消息未确认，草稿已保留。`; }
+    } catch (error) { sendError = `${error.message} 消息未确认，草稿已保留。`; status.textContent = sendError; }
     finally { sending = false; controls(); }
   });
   poll();

@@ -14,7 +14,8 @@ from tickets.models import Ticket
 from tickets.services import accept_and_assign_ticket
 from tickets.tests import TicketFixtureMixin
 from tickets.transfer_services import transfer_ticket
-from .models import ChatMessage, ChatNotificationEvent
+from .models import ChatMessage
+from notifications.models import Notification, NotificationEvent
 from .services import read_messages, send_message
 
 
@@ -34,11 +35,11 @@ class ChatTests(TicketFixtureMixin, TestCase):
         self.assertTrue(created)
         self.assertEqual(message["sender_id"], self.student.pk)
         self.assertTrue(message["created_at"])
-        event = ChatNotificationEvent.objects.get()
-        self.assertEqual(event.recipient, self.maintenance)
-        self.assertEqual(event.event_key, f"chat.message:{message['id']}")
+        event = NotificationEvent.objects.filter(kind='chat').get()
+        self.assertEqual(event.deliveries.get().recipient, self.maintenance)
+        self.assertEqual(event.event_key, f"chat.chatmessage:{message['id']}")
         self.send(ticket, actor=self.maintenance)
-        self.assertEqual(ChatNotificationEvent.objects.last().recipient, self.student)
+        self.assertEqual(NotificationEvent.objects.filter(kind='chat').last().deliveries.get().recipient, self.student)
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, "pending_work")
         self.assertEqual(ticket.repair_version, 0)
@@ -56,7 +57,7 @@ class ChatTests(TicketFixtureMixin, TestCase):
         self.assertEqual(first["id"], second["id"])
         with self.assertRaises(ValidationError): self.send(ticket, client_id=key, content="不同内容")
         self.assertEqual(ChatMessage.objects.count(), 1)
-        self.assertEqual(ChatNotificationEvent.objects.count(), 1)
+        self.assertEqual(NotificationEvent.objects.filter(kind='chat').count(), 1)
         self.send(ticket, content="😀" * 2000)
 
     def test_database_unique_and_append_only(self):
@@ -68,7 +69,6 @@ class ChatTests(TicketFixtureMixin, TestCase):
         message = ChatMessage.objects.get()
         for action in (message.save, message.delete, lambda: ChatMessage.objects.update(content="change"), ChatMessage.objects.all().delete):
             with self.assertRaises(ValidationError): action()
-        with self.assertRaises(ValidationError): ChatNotificationEvent.objects.get().delete()
 
     def test_unassigned_unrelated_admin_and_qualification_denied(self):
         unassigned = self.create_valid_ticket()
@@ -131,10 +131,10 @@ class ChatTests(TicketFixtureMixin, TestCase):
 
     def test_event_failure_rolls_back_message(self):
         ticket = self.assigned()
-        with patch("chat.services.ChatNotificationEvent.objects.create", side_effect=RuntimeError):
+        with patch("chat.services.notify_chat_message", side_effect=RuntimeError):
             with self.assertRaises(ValidationError): self.send(ticket)
         self.assertFalse(ChatMessage.objects.exists())
-        self.assertFalse(ChatNotificationEvent.objects.exists())
+        self.assertFalse(NotificationEvent.objects.filter(kind='chat').exists())
 
     def test_http_identity_csrf_methods_and_visibility(self):
         ticket = self.assigned()
@@ -189,7 +189,7 @@ class ChatConcurrencyTests(TransactionTestCase, TicketFixtureMixin):
         action = lambda: send_message(ticket_id=self.ticket.pk, actor=self.student, content="hello", client_id=key)
         self.assertEqual(self.race(action, action), [True, True])
         self.assertEqual(ChatMessage.objects.count(), 1)
-        self.assertEqual(ChatNotificationEvent.objects.count(), 1)
+        self.assertEqual(NotificationEvent.objects.filter(kind='chat').count(), 1)
 
     def test_transfer_and_send_serialize_on_same_ticket(self):
         send = lambda: send_message(ticket_id=self.ticket.pk, actor=self.maintenance, content="hello", client_id=uuid4())

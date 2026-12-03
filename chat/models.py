@@ -20,10 +20,11 @@ class ChatMessage(RepairRecord):
         indexes = [models.Index(fields=("ticket", "id"), name="chat_ticket_cursor_idx")]
 
 
-class ChatNotificationEvent(RepairRecord):
+class LegacyChatNotificationEvent(RepairRecord):
+    """Read-only upgrade archive. Never created or consumed by live sending.
+
+    Retains the original frozen recipient and timestamp for audit and reversible
+    schema upgrades; all new events live exclusively in notifications.
+    """
     message = models.OneToOneField(ChatMessage, on_delete=models.PROTECT, related_name="notification_event")
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-
-    @property
-    def event_key(self):
-        return f"chat.message:{self.message_id}"
