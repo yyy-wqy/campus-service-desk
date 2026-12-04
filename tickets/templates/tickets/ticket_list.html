@@ -37,6 +37,9 @@
         <div>
           <span>{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
           <small>提交时间：{{ ticket.created_at|date:'Y-m-d H:i' }}</small>
+          {% if ticket.confirmation_started_at %}
+            <small>本轮待确认起点：{{ ticket.confirmation_started_at|date:'Y-m-d H:i' }}</small>
+          {% endif %}
           {% if user.role == 'maintenance' %}
             <small>分派时间：{% if ticket.latest_assigned_at %}{{ ticket.latest_assigned_at|date:'Y-m-d H:i:s' }}{% else %}未记录{% endif %}</small>
           {% endif %}
