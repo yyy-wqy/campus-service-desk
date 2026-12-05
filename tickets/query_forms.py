@@ -31,3 +31,7 @@ class TicketQueryForm(forms.Form):
             ("0", "无待审取消申请"),
         ],
     )
+
+
+class AdminTicketQueryForm(TicketQueryForm):
+    overdue_confirmation = forms.BooleanField(label="仅看超过48小时未确认的工单", required=False)

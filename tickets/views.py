@@ -5,16 +5,18 @@ from django.db import DatabaseError
 from django.http import HttpResponseForbidden
 from django.db.models import OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .cancellations import can_request_cancellation, review_cancellation, submit_cancellation
 from .cancellation_http import retry_cancellation_request
+from .confirmation_queries import overdue_tickets
 from .forms import CancellationRequestForm, CancellationReviewForm, TicketCreateForm
 from .models import Ticket, TicketCancellation, TicketHistory
 from .note_forms import TicketNoteForm
 from .note_services import can_add_ticket_note
 from .permissions import can_confirm_ticket, can_create_ticket, can_manage_ticket, visible_tickets
-from .query_forms import TicketQueryForm
+from .query_forms import AdminTicketQueryForm, TicketQueryForm
 from .photo_forms import PhotoUploadForm
 from .photo_services import can_upload_photos
 from .repair_ui import repair_context
@@ -54,6 +56,9 @@ def ticket_create(request):
 @login_required
 @require_http_methods(["GET"])
 def ticket_list(request):
+    is_manager = can_manage_ticket(request.user)
+    if not is_manager and "overdue_confirmation" in request.GET:
+        raise PermissionDenied("仅管理员可以筛选超时未确认工单。")
     tickets = visible_tickets(request.user).select_related(
         "reporter",
         "current_assignee",
@@ -69,7 +74,8 @@ def ticket_list(request):
         tickets = tickets.annotate(
             latest_assigned_at=Subquery(assignment.values("created_at")[:1])
         )
-    form = TicketQueryForm(request.GET)
+    form_class = AdminTicketQueryForm if is_manager else TicketQueryForm
+    form = form_class(request.GET)
     if form.is_valid():
         data = form.cleaned_data
         if data["q"]:
@@ -88,6 +94,8 @@ def ticket_list(request):
             tickets = tickets.filter(
                 cancellation_pending=data["cancellation"] == "1"
             )
+        if data.get("overdue_confirmation"):
+            tickets = overdue_tickets(tickets, now=timezone.now())
     else:
         tickets = tickets.none()
 
