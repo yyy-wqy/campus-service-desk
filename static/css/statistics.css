@@ -1,0 +1,8 @@
+.statistics-filter { margin: 24px 0; }
+.statistics-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin: 20px 0; }
+.statistics-cards h2 { font-size: 16px; margin: 0 0 12px; }
+.statistics-cards strong { font-size: 32px; }
+.statistics-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
+.statistics-groups th { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .statistics-groups { grid-template-columns: 1fr; } }
+.statistics-groups caption { text-align: left; color: #3d5148; padding-bottom: 8px; }
