@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import InvalidPage, Paginator
 from django.db import DatabaseError
 from django.http import HttpResponseForbidden
 from django.db.models import OuterRef, Q, Subquery
@@ -16,6 +17,7 @@ from .models import Ticket, TicketCancellation, TicketHistory
 from .note_forms import TicketNoteForm
 from .note_services import can_add_ticket_note
 from .permissions import can_confirm_ticket, can_create_ticket, can_manage_ticket, visible_tickets
+from .query_dates import filter_creation_dates
 from .query_forms import AdminTicketQueryForm, TicketQueryForm
 from .photo_forms import PhotoUploadForm
 from .photo_services import can_upload_photos
@@ -32,6 +34,9 @@ from .workflow_forms import (
     TicketPriorityForm,
     TicketRejectForm,
 )
+
+
+TICKETS_PER_PAGE = 20
 
 
 @login_required
@@ -59,7 +64,8 @@ def ticket_list(request):
     is_manager = can_manage_ticket(request.user)
     if not is_manager and "overdue_confirmation" in request.GET:
         raise PermissionDenied("仅管理员可以筛选超时未确认工单。")
-    tickets = visible_tickets(request.user).select_related(
+    visible = visible_tickets(request.user)
+    tickets = visible.select_related(
         "reporter",
         "current_assignee",
         "building",
@@ -75,7 +81,10 @@ def ticket_list(request):
             latest_assigned_at=Subquery(assignment.values("created_at")[:1])
         )
     form_class = AdminTicketQueryForm if is_manager else TicketQueryForm
-    form = form_class(request.GET)
+    form = form_class(request.GET, visible_tickets=visible)
+    page = None
+    page_error = ""
+    query_string = ""
     if form.is_valid():
         data = form.cleaned_data
         if data["q"]:
@@ -96,13 +105,33 @@ def ticket_list(request):
             )
         if data.get("overdue_confirmation"):
             tickets = overdue_tickets(tickets, now=timezone.now())
-    else:
-        tickets = tickets.none()
+        tickets = filter_creation_dates(
+            tickets, start_date=data["start_date"], end_date=data["end_date"],
+        )
+        if data["building"]:
+            tickets = tickets.filter(building_name_snapshot=data["building"])
+        if data["category"]:
+            tickets = tickets.filter(category_name_snapshot=data["category"])
+
+        params = request.GET.copy()
+        params.pop("page", None)
+        query_string = params.urlencode()
+        paginator = Paginator(tickets.order_by("-created_at", "-pk"), TICKETS_PER_PAGE)
+        try:
+            page = paginator.page(request.GET.get("page", "1"))
+        except InvalidPage:
+            page_error = "页码无效或已超出结果范围。"
 
     return render(
         request,
         "tickets/ticket_list.html",
-        {"tickets": tickets, "query_form": form},
+        {
+            "tickets": page.object_list if page is not None else (),
+            "query_form": form,
+            "page_obj": page,
+            "page_error": page_error,
+            "query_string": query_string,
+        },
     )
 
 

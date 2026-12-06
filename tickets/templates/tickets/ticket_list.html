@@ -30,12 +30,18 @@
     </form>
   </section>
 
+  {% if page_error %}
+    <p role="alert">{{ page_error }} <a href="?{{ query_string }}">返回第一页</a></p>
+  {% endif %}
+  {% if page_obj != None %}
+  <p>共 {{ page_obj.paginator.count }} 条工单</p>
   <div class="ticket-list">
     {% for ticket in tickets %}
       <a class="ticket-row" href="{% url 'tickets:detail' ticket.pk %}">
         <div><strong>{{ ticket.title }}</strong><span>{{ ticket.number }}</span></div>
         <div>
-          <span>{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
+          <span>楼栋（报修时名称）：{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
+          <small>故障类别（报修时名称）：{{ ticket.category_name_snapshot }}</small>
           <small>提交时间：{{ ticket.created_at|date:'Y-m-d H:i' }}</small>
           {% if ticket.confirmation_started_at %}
             <small>本轮待确认起点：{{ ticket.confirmation_started_at|date:'Y-m-d H:i' }}</small>
@@ -57,7 +63,19 @@
         </div>
       </a>
     {% empty %}
-      <div class="empty-state"><h2>暂无工单</h2><p>当前账号还没有可查看的工单。</p></div>
+      <div class="empty-state"><h2>暂无符合条件的工单</h2></div>
     {% endfor %}
   </div>
+  {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="form-actions" aria-label="工单分页">
+      {% if page_obj.has_previous %}
+        <a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">上一页</a>
+      {% endif %}
+      <span>第 {{ page_obj.number }} 页，共 {{ page_obj.paginator.num_pages }} 页</span>
+      {% if page_obj.has_next %}
+        <a href="?{% if query_string %}{{ query_string }}&amp;{% endif %}page={{ page_obj.next_page_number }}">下一页</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+  {% endif %}
 {% endblock %}

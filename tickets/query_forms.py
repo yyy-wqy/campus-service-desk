@@ -1,9 +1,12 @@
 from django import forms
 
 from .models import Ticket
+from .query_dates import CreationDateRangeForm
 
 
-class TicketQueryForm(forms.Form):
+class TicketQueryForm(CreationDateRangeForm):
+    field_order = ("q", "status", "priority", "cancellation", "start_date", "end_date",
+                   "building", "category", "overdue_confirmation")
     q = forms.CharField(
         label="关键词",
         required=False,
@@ -31,6 +34,20 @@ class TicketQueryForm(forms.Form):
             ("0", "无待审取消申请"),
         ],
     )
+    building = forms.ChoiceField(label="楼栋（报修时名称）", required=False)
+    category = forms.ChoiceField(label="故障类别（报修时名称）", required=False)
+
+    def __init__(self, *args, visible_tickets, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field, snapshot, empty_label in (
+            ("building", "building_name_snapshot", "全部楼栋"),
+            ("category", "category_name_snapshot", "全部类别"),
+        ):
+            names = (
+                visible_tickets.exclude(**{snapshot: ""}).order_by(snapshot)
+                .values_list(snapshot, flat=True).distinct()
+            )
+            self.fields[field].choices = [("", empty_label), *((name, name) for name in names)]
 
 
 class AdminTicketQueryForm(TicketQueryForm):

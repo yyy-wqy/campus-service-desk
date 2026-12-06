@@ -33,6 +33,26 @@ class TransferTests(TicketFixtureMixin, TestCase):
         values.update(kwargs)
         return transfer_ticket(**values)
 
+    def test_filtered_task_count_follows_the_current_assignment(self):
+        ticket = self.assigned()
+        url = reverse("tickets:tasks")
+        filters = {"q": ticket.number, "status": Ticket.Status.PENDING_WORK}
+        self.client.force_login(self.maintenance)
+        self.assertEqual(self.client.get(url, filters).context["page_obj"].paginator.count, 1)
+
+        self.transfer(ticket)
+        old_worker = self.client.get(url, {**filters, "current_assignee": self.other_maintenance.pk})
+        self.assertEqual(old_worker.context["page_obj"].paginator.count, 0)
+        self.assertEqual(list(old_worker.context["tickets"]), [])
+        self.assertNotIn(
+            (ticket.building_name_snapshot, ticket.building_name_snapshot),
+            old_worker.context["query_form"].fields["building"].choices,
+        )
+        self.client.force_login(self.other_maintenance)
+        new_worker = self.client.get(url, filters)
+        self.assertEqual(new_worker.context["page_obj"].paginator.count, 1)
+        self.assertEqual(list(new_worker.context["tickets"]), [ticket])
+
     def test_pending_and_in_progress_preserve_status_snapshots_and_records(self):
         for processing in (False, True):
             ticket = self.assigned()
