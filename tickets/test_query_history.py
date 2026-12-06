@@ -1,3 +1,7 @@
+from datetime import datetime
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -73,6 +77,74 @@ class TicketQueryHistoryTests(TestCase):
     def list_ids(self, response):
         self.assertEqual(response.status_code, 200)
         return {ticket.pk for ticket in response.context["tickets"]}
+
+    def test_combined_query_keeps_snapshot_names_and_shanghai_date_boundaries(self):
+        building = self.first.building
+        building.name = "新楼栋名称"
+        building.is_active = False
+        building.save()
+        category = self.first.fault_category
+        category.name = "新类别名称"
+        category.is_active = False
+        category.save()
+        zone = ZoneInfo("Asia/Shanghai")
+        Ticket.objects.filter(pk__in=[self.first.pk, self.other.pk]).update(
+            created_at=datetime(2026, 12, 6, 0, tzinfo=zone),
+        )
+        Ticket.objects.filter(pk=self.second.pk).update(
+            created_at=datetime(2026, 12, 7, 0, tzinfo=zone),
+        )
+        self.client.force_login(self.users["student_a"])
+        response = self.client.get(reverse("tickets:manage"), {
+            "start_date": "2026-12-06",
+            "end_date": "2026-12-06",
+            "building": self.first.building_name_snapshot,
+            "category": self.first.category_name_snapshot,
+            "reporter_id": self.users["student_b"].pk,
+        })
+        self.assertEqual(self.list_ids(response), {self.first.pk})
+        self.assertEqual(response.context["page_obj"].paginator.count, 1)
+        self.assertContains(response, self.first.building_name_snapshot)
+        self.assertContains(response, self.first.category_name_snapshot)
+        self.assertNotContains(response, building.name)
+        self.assertNotContains(response, category.name)
+
+    def test_pagination_reuses_filters_and_breaks_creation_time_ties(self):
+        Ticket.objects.filter(pk__in=[self.first.pk, self.second.pk]).update(
+            created_at=self.first.created_at,
+        )
+        self.client.force_login(self.users["student_a"])
+        url = reverse("tickets:list")
+        with patch("tickets.views.TICKETS_PER_PAGE", 1):
+            first_page = self.client.get(url, {"q": "学生A"})
+            next_page = self.client.get(url, {"q": "学生A", "page": 2})
+            repeated = self.client.get(url, {"q": "学生A", "page": 2})
+        self.assertContains(first_page, first_page.context["query_string"] + "&amp;page=2")
+        self.assertEqual(first_page.context["page_obj"].paginator.count, 2)
+        self.assertEqual(self.list_ids(first_page), {self.second.pk})
+        self.assertEqual(self.list_ids(next_page), {self.first.pk})
+        self.assertEqual(self.list_ids(repeated), {self.first.pk})
+
+    def test_invalid_filters_and_page_numbers_display_errors(self):
+        self.client.force_login(self.users["student_a"])
+        url = reverse("tickets:list")
+        for params, field in (
+            ({"start_date": "2026-12-07", "end_date": "2026-12-06"}, "end_date"),
+            ({"status": "unknown"}, "status"),
+            ({"building": "unknown"}, "building"),
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(url, params)
+                self.assertIn(field, response.context["query_form"].errors)
+                self.assertEqual(self.list_ids(response), set())
+        for page in ("zero", "0", "-1", "2"):
+            with self.subTest(page=page):
+                response = self.client.get(url, {"page": page})
+                self.assertTrue(response.context["page_error"])
+                self.assertEqual(self.list_ids(response), set())
+        response = self.client.get(url, {"q": "无此结果"})
+        self.assertEqual(response.context["page_obj"].paginator.count, 0)
+        self.assertContains(response, "暂无符合条件的工单")
 
     def test_each_role_sees_only_its_own_scope_on_all_list_entries(self):
         expected = {
