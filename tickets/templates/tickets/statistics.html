@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}工作概览 · 校园智办{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/statistics.css' %}">{% endblock %}
+{% block content %}
+<div class="page-heading"><p class="eyebrow">事务管理</p><h1>工作概览</h1><p>按工单创建时间查看业务数量，包含已取消和不予受理的工单。</p></div>
+<section class="surface-card statistics-filter">
+  <h2>统计范围</h2>
+  <form method="get">
+    {{ form.non_field_errors }}
+    <div class="form-grid">
+      {% for field in form %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label><div class="field-control">{{ field }}</div>{{ field.errors }}</div>{% endfor %}
+    </div>
+    <p>日期按上海时间计算，包含开始日和结束日；留空表示该方向不限。</p>
+    <div class="form-actions"><a class="button button-secondary" href="{% url 'core:statistics' %}">全部历史</a><button class="button button-primary" type="submit">查看统计</button></div>
+  </form>
+</section>
+{% if statistics != None %}
+<p class="statistics-scope">当前范围：{{ form.cleaned_data.start_date|date:'Y-m-d'|default:'不限开始日期' }} 至 {{ form.cleaned_data.end_date|date:'Y-m-d'|default:'不限结束日期' }}。状态反映本次查询时的业务情况。</p>
+<section class="statistics-cards" aria-label="工单数量">
+  <article class="surface-card"><h2>工单总量</h2><strong>{{ statistics.total }}</strong></article>
+  {% for item in statistics.statuses %}<article class="surface-card"><h2>{{ item.label }}</h2><strong>{{ item.count }}</strong></article>{% endfor %}
+</section>
+<p>楼栋和故障类别按提交时名称统计：改名前后的名称分别展示，停用资料的历史工单仍计入；相同快照名称合并计数。</p>
+<div class="statistics-groups">
+  <section class="surface-card"><h2>楼栋分布</h2><table class="data-table"><caption>按提交时楼栋名称统计</caption><thead><tr><th scope="col">提交时楼栋</th><th scope="col">工单数</th></tr></thead><tbody>{% for item in statistics.buildings %}<tr><th scope="row">{{ item.name }}</th><td>{{ item.count }}</td></tr>{% empty %}<tr><td colspan="2">暂无工单（0）</td></tr>{% endfor %}</tbody></table></section>
+  <section class="surface-card"><h2>故障类别分布</h2><table class="data-table"><caption>按提交时故障类别名称统计</caption><thead><tr><th scope="col">提交时故障类别</th><th scope="col">工单数</th></tr></thead><tbody>{% for item in statistics.categories %}<tr><th scope="row">{{ item.name }}</th><td>{{ item.count }}</td></tr>{% empty %}<tr><td colspan="2">暂无工单（0）</td></tr>{% endfor %}</tbody></table></section>
+</div>
+{% else %}<p role="alert">请修正日期后重新查询。</p>{% endif %}
+{% endblock %}
