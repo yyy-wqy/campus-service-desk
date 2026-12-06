@@ -84,7 +84,7 @@ docs/        需求与设计文档
 ```powershell
 python manage.py check
 python manage.py test --noinput
-node --test tests/js/register.test.cjs
+node --test tests/js/*.cjs
 ```
 
 数据库结构更新后运行 `python manage.py migrate`。提交代码前可执行 `python manage.py makemigrations --check --dry-run` 检查是否遗漏迁移文件。
@@ -95,3 +95,9 @@ node --test tests/js/register.test.cjs
 
 部署负责人可在选定的部署环境中按 [每日计划说明](docs/operations.md#每日计划) 配置自动备份。
 
+
+## V1.0 P1交付
+
+本轮纳入照片、工单聊天、管理员转派、一次性评价及隐藏审计、站内通知、48小时待确认提醒、快照统计、组合筛选与分页。完整范围与证据见 [P1联合验收记录](docs/issue-49-p1-acceptance.md)，正式需求见 [软件需求规格说明书](docs/校园智办_软件需求规格说明书_V1.0.md) 和 [需求决策](docs/需求决策与待统一事项.md)。旧版Word设计稿作为历史材料保留。
+
+升级执行迁移、准备照片私有权限并启用小时提醒及每日备份计划；步骤和发布限制见 [运维说明](docs/operations.md#p1升级与发布)。本地验收通过不代表部署环境的计划任务已启用。

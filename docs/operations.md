@@ -71,3 +71,18 @@ $env:DJANGO_SETTINGS_MODULE='tools.validation.settings'
 `browser-executables.json` 是浏览器标签到实际浏览器 exe 路径的映射。使用测试当天官方当前稳定主版本和前一主版本的 Chrome、Edge，各一个独立副本，不修改系统浏览器版本。测试脚本会记录真实版本，不将 Chromium 冒充 Chrome 或 Edge。浏览器用合成账号完成网页提交，支持重复执行时应新建验收目录并重新准备数据。
 
 在停止对隔离库的请求后，设置同一 `VALIDATION_ROOT`，执行 `python -m tools.validation.restore_drill`。恢复演练验证哈希、材料、审核和工单历史、页面及权限，输出恢复记录。验收数据及随机测试密码均在忽略的私有运行目录；提交报告仅保留脱敏结果。
+
+## P1升级与发布
+
+1. 停止写入并使用 `python manage.py backup_site` 备份升级前数据库和私有附件，确认执行记录成功，保留原配置及可恢复副本。
+2. 部署P1应用，使用应用运行账号执行 `python manage.py migrate`。迁移包含照片、转派、评价、聊天、通知、提醒记录；聊天旧事件补偿遵循原接收人快照，新事件仅进入统一通知中心。细节见各issue文档。
+3. 在启动服务前执行 `python manage.py prepare_ticket_photo_storage`，校验私有照片目录权限；失败时先处理错误。数据库与私有目录需属于同一实例。
+4. 以实际应用账号配置每日备份任务和 `tools/install_confirmation_reminder_task.ps1` 小时任务。先用 `-DescribeOnly` 核对路径，再注册；脚本不会加载`.env`或继承另一个服务进程的环境变量，调度环境应明确配置与应用一致的 `DJANGO_DATABASE_PATH`、`DJANGO_PRIVATE_DOCUMENT_ROOT`、`DJANGO_OPERATIONS_ROOT` 等变量。
+5. 执行 `python manage.py send_confirmation_reminders` 手工补跑；每轮一次最多补发一条，后续间隔按实际发送时间至少48小时，最多三条。确认/退回/终态即时停止旧轮。运行失败返回非零并记录安全日志。
+6. 启动后使用真实管理员与测试业务账号检查照片私有读取、转派后权限、聊天通知、确认/评价、统计和分页。检查每日及小时任务的 `LastTaskResult=0`、最近执行时间与应用日志。此处由部署负责人执行，开发验收不注册机器计划任务。
+
+回退优先恢复到独立目录并校验数据库、附件哈希及权限后切换。不得用旧库覆盖现库来保留“部分新记录”，也不能只回退schema而忽略已新增业务及附件。完整数据回退使用升级前快照，明确快照之后的数据处置。
+
+照片和聊天保留至可信关闭时间至少12个月，照片不自动清理；期满处置须明确政策和审计。日志90天轮转不得删除工单、照片元数据、聊天、评价、通知、提醒和审核历史。全部新增模型随SQLite一致性备份保存，照片在私有附件树中保存，恢复两者并核对关联及权限。
+
+P1联合验收复现：在独立 `run-*` 目录设置 `VALIDATION_ROOT`，使用 `tools.validation.settings`。执行 `python -m tools.validation.p1` 完成联合流程和全模型恢复；此命令拒绝覆盖已存在数据库。四浏览器新增交互用 `python -m tools.validation.p1_browsers --executables <本机浏览器映射JSON>`；P0浏览器与聊天端到端按既有脚本执行。性能测试先准备独立库并启动本机服务，再运行 `python -m tools.validation.load --root <隔离根> --base <本机地址> --p1`，固定20会话300秒。保留原始CSV、并发记录和汇总，不提交包含随机账号口令的fixture.json。
