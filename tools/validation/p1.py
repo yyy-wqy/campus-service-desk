@@ -33,6 +33,7 @@ def main():
     from tickets.statistics import ticket_statistics
     from tickets.transfer_services import transfer_ticket
     from uuid import uuid4
+    from tools.validation.p1_assertions import recovery_records, verify_recovery, assert_ticket_page
 
     settings.ALLOWED_HOSTS = [*settings.ALLOWED_HOSTS, "testserver"]
     root = settings.VALIDATION_ROOT
@@ -41,6 +42,7 @@ def main():
         expected = json.loads((root / "expected.json").read_text())
         assert {m._meta.label: m.objects.count() for m in models} == expected["counts"]
         c = Client()
+        verify_recovery(expected, c)
         for key in ("student", "new_worker"):
             c.force_login(User.objects.get(pk=expected[key]))
             assert c.get(f"/chat/{expected['ticket']}/messages/").status_code == 200
@@ -94,7 +96,11 @@ def main():
     hide_comment(ticket_id=ticket.pk, actor=admin, reason="审核隐藏")
     counts = ticket_statistics(); assert counts["total"] == 200 == sum(r["count"] for r in counts["statuses"])
     c.force_login(admin)
-    assert c.get("/tickets/manage/", {"status":"completed", "q":ticket.number, "building":ticket.building_name_snapshot}).status_code == 200
+    response = c.get("/tickets/manage/", {"status":"completed", "q":ticket.number, "building":ticket.building_name_snapshot, "category":ticket.category_name_snapshot})
+    assert response.status_code == 200
+    assert_ticket_page(response.content.decode(), expected_ids=[ticket.pk], total=1)
+    # Existing pending tickets match the same building/category but not the status.
+    assert Ticket.objects.filter(status="pending_work", building_name_snapshot=ticket.building_name_snapshot).exists()
     checks.append("photo HTTP upload -> chat retry/dedup -> transfer revokes old detail/chat/photo -> two repair rounds -> reporter confirmation -> unique rating/moderation -> notifications/statistics/filter")
     # Synthetic time travel is explicit: no claim of waiting twelve real months.
     aged = timezone.now() - timedelta(days=330)
@@ -112,6 +118,19 @@ def main():
     assert before == {m._meta.label:m.objects.count() for m in models}
     expected = {"counts":before,"ticket":ticket.pk,"photo":photo.pk,"photo_hash":photo.sha256,
                 "student":student.pk,"old_worker":old.pk,"new_worker":new.pk}
+    c.force_login(student)
+    expected["records"] = recovery_records()
+    expected["chat_response"] = c.get(f"/chat/{ticket.pk}/messages/").json()
+    assert len(expected["chat_response"]["messages"]) == 1
+    message = ChatMessage.objects.get(ticket=ticket)
+    assert expected["chat_response"]["messages"][0]["content"] == "联合验收消息"
+    chat_event = NotificationEvent.objects.get(event_key=f"chat.chatmessage:{message.pk}")
+    assert chat_event.ticket_id == ticket.pk
+    assert list(chat_event.deliveries.values_list("recipient_id", flat=True)) == [old.pk]
+    reminder = ConfirmationReminder.objects.select_related("result", "event").get()
+    assert (reminder.result.ticket_id, reminder.result.round_number, reminder.sequence) == (ticket.pk, 1, 1)
+    assert reminder.event.ticket_id == ticket.pk
+    assert list(reminder.event.deliveries.values_list("recipient_id", flat=True)) == [student.pk]
     source_hash = digest(settings.DATABASES["default"]["NAME"])
     snapshot = create_backup(); destination = root.parent / (root.name + "-restored")
     restore_backup(snapshot,destination)
@@ -119,7 +138,15 @@ def main():
     subprocess.run([sys.executable,"-m","tools.validation.p1","--verify"],env={**os.environ,"VALIDATION_ROOT":str(destination)},check=True)
     assert digest(settings.DATABASES["default"]["NAME"]) == source_hash
     checks.append("330-day closed photo cannot be disposed; chat/photo/audit survive 90-day log rotation; all P1 models/hash/permissions survive isolated backup restore; source DB unchanged")
-    report = {"platform":platform.platform(),"python":sys.version,"time":timezone.now().isoformat(),"checks":checks,"counts":before,"source_database_unchanged":True}
+    report = {"platform":platform.platform(),"python":sys.version,"time":timezone.now().isoformat(),"checks":checks,"counts":before,"source_database_unchanged":True,"semantic_checks":["exact chat HTTP response for reporter/new worker", "message ticket/sender/content/client ID/time", "repair result ticket/worker/round and confirmation", "event ticket/key/kind and every notification recipient", "reminder result/sequence/time/event and original reporter", "combined filter exact ticket IDs and total"]}
+    event_ids = {row["id"] for row in expected["records"]["notifications.NotificationEvent"]
+                 if row["kind"] in {"chat", "confirmation_reminder"}}
+    report["verified_records"] = {
+        label: [row for row in rows if (label != "notifications.NotificationEvent" or row["id"] in event_ids)
+                and (label != "notifications.Notification" or row["event_id"] in event_ids)]
+        for label, rows in expected["records"].items()
+    }
+    report["verified_chat_response"] = expected["chat_response"]
     (root / "p1-results.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf8")
     print(json.dumps(report,ensure_ascii=False))
 

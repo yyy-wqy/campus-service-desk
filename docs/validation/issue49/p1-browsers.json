@@ -1,23 +1,139 @@
 [
   {
+    "browser": "Chrome159",
+    "version": "159.0.8154.59",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "mixed fixtures: exact first/second page IDs and total, all status/building/category parameters retained",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true,
+    "filter_evidence": {
+      "filters": {
+        "status": "pending_work",
+        "building": "验收教学楼",
+        "category": "验收灯具"
+      },
+      "total": 196,
+      "first_page_ids": [
+        200,
+        199,
+        198,
+        197,
+        196,
+        195,
+        194,
+        193,
+        192,
+        191,
+        190,
+        189,
+        188,
+        187,
+        186,
+        185,
+        184,
+        183,
+        182,
+        181
+      ],
+      "second_page_ids": [
+        180,
+        179,
+        178,
+        177,
+        176,
+        175,
+        174,
+        173,
+        172,
+        171,
+        170,
+        169,
+        168,
+        167,
+        166,
+        165,
+        164,
+        163,
+        162,
+        161
+      ],
+      "negative_fixtures": {
+        "other_building": 25,
+        "other_category": 25,
+        "other_status": 4
+      }
+    }
+  },
+  {
     "browser": "Chrome158",
     "version": "158.0.8127.108",
     "checks": [
       "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
       "rating form submission, hidden comment feedback and administrator audit original",
+      "mixed fixtures: exact first/second page IDs and total, all status/building/category parameters retained",
       "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
     ],
-    "passed": true
-  },
-  {
-    "browser": "Chrome157",
-    "version": "157.0.8103.78",
-    "checks": [
-      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
-      "rating form submission, hidden comment feedback and administrator audit original",
-      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
-    ],
-    "passed": true
+    "passed": true,
+    "filter_evidence": {
+      "filters": {
+        "status": "pending_work",
+        "building": "验收教学楼",
+        "category": "验收灯具"
+      },
+      "total": 196,
+      "first_page_ids": [
+        200,
+        199,
+        198,
+        197,
+        196,
+        195,
+        194,
+        193,
+        192,
+        191,
+        190,
+        189,
+        188,
+        187,
+        186,
+        185,
+        184,
+        183,
+        182,
+        181
+      ],
+      "second_page_ids": [
+        180,
+        179,
+        178,
+        177,
+        176,
+        175,
+        174,
+        173,
+        172,
+        171,
+        170,
+        169,
+        168,
+        167,
+        166,
+        165,
+        164,
+        163,
+        162,
+        161
+      ],
+      "negative_fixtures": {
+        "other_building": 25,
+        "other_category": 25,
+        "other_status": 4
+      }
+    }
   },
   {
     "browser": "Edge158",
@@ -25,9 +141,67 @@
     "checks": [
       "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
       "rating form submission, hidden comment feedback and administrator audit original",
+      "mixed fixtures: exact first/second page IDs and total, all status/building/category parameters retained",
       "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
     ],
-    "passed": true
+    "passed": true,
+    "filter_evidence": {
+      "filters": {
+        "status": "pending_work",
+        "building": "验收教学楼",
+        "category": "验收灯具"
+      },
+      "total": 196,
+      "first_page_ids": [
+        200,
+        199,
+        198,
+        197,
+        196,
+        195,
+        194,
+        193,
+        192,
+        191,
+        190,
+        189,
+        188,
+        187,
+        186,
+        185,
+        184,
+        183,
+        182,
+        181
+      ],
+      "second_page_ids": [
+        180,
+        179,
+        178,
+        177,
+        176,
+        175,
+        174,
+        173,
+        172,
+        171,
+        170,
+        169,
+        168,
+        167,
+        166,
+        165,
+        164,
+        163,
+        162,
+        161
+      ],
+      "negative_fixtures": {
+        "other_building": 25,
+        "other_category": 25,
+        "other_status": 4
+      }
+    }
   },
   {
     "browser": "Edge157",
@@ -35,18 +209,66 @@
     "checks": [
       "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
       "rating form submission, hidden comment feedback and administrator audit original",
+      "mixed fixtures: exact first/second page IDs and total, all status/building/category parameters retained",
       "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
     ],
-    "passed": true
-  },
-  {
-    "browser": "Chrome159",
-    "version": "159.0.8154.59",
-    "checks": [
-      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
-      "rating form submission, hidden comment feedback and administrator audit original",
-      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
-    ],
-    "passed": true
+    "passed": true,
+    "filter_evidence": {
+      "filters": {
+        "status": "pending_work",
+        "building": "验收教学楼",
+        "category": "验收灯具"
+      },
+      "total": 196,
+      "first_page_ids": [
+        200,
+        199,
+        198,
+        197,
+        196,
+        195,
+        194,
+        193,
+        192,
+        191,
+        190,
+        189,
+        188,
+        187,
+        186,
+        185,
+        184,
+        183,
+        182,
+        181
+      ],
+      "second_page_ids": [
+        180,
+        179,
+        178,
+        177,
+        176,
+        175,
+        174,
+        173,
+        172,
+        171,
+        170,
+        169,
+        168,
+        167,
+        166,
+        165,
+        164,
+        163,
+        162,
+        161
+      ],
+      "negative_fixtures": {
+        "other_building": 25,
+        "other_category": 25,
+        "other_status": 4
+      }
+    }
   }
 ]

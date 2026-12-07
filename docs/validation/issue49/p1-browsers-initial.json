@@ -1,0 +1,52 @@
+[
+  {
+    "browser": "Chrome158",
+    "version": "158.0.8127.108",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true
+  },
+  {
+    "browser": "Chrome157",
+    "version": "157.0.8103.78",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true
+  },
+  {
+    "browser": "Edge158",
+    "version": "158.0.4370.61",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true
+  },
+  {
+    "browser": "Edge157",
+    "version": "157.0.4341.60",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true
+  },
+  {
+    "browser": "Chrome159",
+    "version": "159.0.8154.59",
+    "checks": [
+      "invalid upload feedback, real photo upload/display, UI transfer and existing old polling/photo access revoked",
+      "rating form submission, hidden comment feedback and administrator audit original",
+      "statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page"
+    ],
+    "passed": true
+  }
+]

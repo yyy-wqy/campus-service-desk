@@ -11,6 +11,10 @@ def main():
     from django.conf import settings
     from accounts.models import User
     from tickets.models import Ticket
+    from locations.models import Building, FaultCategory
+    from tickets.services import create_ticket, accept_and_assign_ticket
+    from tools.validation.p1_assertions import assert_ticket_page
+    from urllib.parse import urlencode, urlsplit, parse_qs
     from tickets.repair_services import start_repair,submit_repair_result,confirm_repair_result
     from tools.validation.prepare import prepare
     from PIL import Image
@@ -26,6 +30,22 @@ def main():
         result=ticket.repair_results.get()
         ticket=confirm_repair_result(ticket_id=ticket.pk,actor=student,version=ticket.repair_version,result_id=result.pk,decision="resolved")
         completed.append(ticket.pk)
+    # Decoys differ in one condition each; dropping either condition must change
+    # both the total and the page contents, even though the request returns 200.
+    alternate_building = Building.objects.create(name="筛选排除楼", building_type="teach")
+    alternate_category = FaultCategory.objects.create(name="筛选排除类别")
+    original_building = Building.objects.get(pk=fixture["building"])
+    original_category = FaultCategory.objects.get(pk=fixture["category"])
+    admin_user = User.objects.get(username="validation-15")
+    for i in range(25):
+        for building, category in ((alternate_building, original_category), (original_building, alternate_category)):
+            extra = create_ticket(reporter=student, building=building, fault_category=category,
+                                  title="筛选不匹配样本", description="验收", location_kind="room", room_number="A101")
+            accept_and_assign_ticket(ticket=extra, actor=admin_user, worker=worker)
+    filters = {"status":"pending_work", "building":"验收教学楼", "category":"验收灯具"}
+    expected_ids = list(Ticket.objects.filter(status="pending_work", building_name_snapshot=filters["building"],
+                        category_name_snapshot=filters["category"]).order_by("-created_at", "-pk").values_list("pk", flat=True))
+    assert len(expected_ids) == 196
     image=root/"upload.png";Image.new("RGB",(10,10),"green").save(image)
     log=(root/"server.log").open("w")
     server=subprocess.Popen([sys.executable,"manage.py","runserver","127.0.0.1:8776","--noreload","--insecure"],stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -61,7 +81,14 @@ def main():
                     admin.get_by_text("查看评价原文与隐藏审计",exact=True).click();expect(admin.locator('body')).to_contain_text("P1浏览器评价")
                     record["checks"].append("rating form submission, hidden comment feedback and administrator audit original")
                     admin.goto(base+"/admin-dashboard/");expect(admin.locator('.statistics-cards article')).to_have_count(8)
-                    admin.goto(base+"/tickets/manage/?status=pending_work&building=验收教学楼");admin.get_by_text("下一页",exact=True).click();assert "status=pending_work" in admin.url and "page=2" in admin.url
+                    admin.goto(base+"/tickets/manage/?"+urlencode(filters))
+                    assert_ticket_page(admin.content(), expected_ids=expected_ids[:20], total=len(expected_ids))
+                    admin.get_by_text("下一页",exact=True).click()
+                    actual_params = parse_qs(urlsplit(admin.url).query)
+                    assert actual_params == {**{key:[value] for key,value in filters.items()}, "page":["2"]}
+                    assert_ticket_page(admin.content(), expected_ids=expected_ids[20:40], total=len(expected_ids))
+                    record["filter_evidence"] = {"filters":filters, "total":len(expected_ids), "first_page_ids":expected_ids[:20], "second_page_ids":expected_ids[20:40], "negative_fixtures": {"other_building":25,"other_category":25,"other_status":4}}
+                    record["checks"].append("mixed fixtures: exact first/second page IDs and total, all status/building/category parameters retained")
                     admin.goto(base+"/tickets/manage/?start_date=2026-12-06&end_date=2026-12-01");expect(admin.locator('.errorlist')).not_to_have_count(0)
                     student_page.goto(base+"/notifications/");expect(student_page.locator('body')).to_contain_text("通知")
                     record["checks"].append("statistics, composed snapshot filter, pagination retains conditions, invalid dates feedback and private notification page")
