@@ -18,7 +18,7 @@ def percentile(values, fraction):
     return sorted(values)[max(0, math.ceil(len(values) * fraction) - 1)] if values else None
 
 
-def run(root, base, duration=300):
+def run(root, base, duration=300, p1=False):
     fixture = json.loads((root / "fixture.json").read_text())
     barrier = threading.Barrier(21)
     records, curve = [], []
@@ -45,8 +45,14 @@ def run(root, base, duration=300):
             kind = sequence % 5
             path = "/tickets/" if kind == 0 else f"/tickets/{ticket}/" if kind in (1, 3) else (
                 "/tickets/tasks/" if identity["role"] == "maintenance" else "/tickets/manage/" if identity["role"] == "admin" else "/accounts/profile/")
+            if p1 and kind == 2:
+                path = "/admin-dashboard/" if identity["role"] == "admin" else "/notifications/"
+            if p1 and kind == 3:
+                path = "/notifications/" if identity["role"] == "admin" else f"/chat/{ticket}/messages/?after=0"
             data = None
             operation = "list" if kind == 0 else "detail" if kind in (1, 3) else "role_page"
+            if p1 and kind == 2: operation = "statistics" if identity["role"] == "admin" else "notifications"
+            if p1 and kind == 3: operation = "notifications" if identity["role"] == "admin" else "chat_poll"
             if kind == 4:
                 path = f"/tickets/{ticket}/notes/"
                 token = next(c.value for c in jar if c.name == "csrftoken")
@@ -96,6 +102,7 @@ def run(root, base, duration=300):
         "operations": {k: {"requests": sum(r["operation"]==k for r in records),
             "p95_seconds": percentile([r["seconds"] for r in records if r["operation"]==k], .95)}
             for k in {r["operation"] for r in records}}}
+    summary["scenario"] = "P1 lists/details/notifications/statistics/chat polling/append notes" if p1 else "P0 mixed"
     summary["unexpected_ratio"] = summary["unexpected_responses"]/summary["requests"]
     summary["latency_requirement_met"] = summary["p95_seconds_all"] <= 2 and summary["p95_seconds_success"] <= 2
     (root / "load-summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
@@ -104,4 +111,5 @@ def run(root, base, duration=300):
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser();parser.add_argument("--root",type=Path,required=True);parser.add_argument("--base",default="http://127.0.0.1:8765")
-    args=parser.parse_args();run(args.root,args.base)
+    parser.add_argument("--p1",action="store_true")
+    args=parser.parse_args();run(args.root,args.base,p1=args.p1)

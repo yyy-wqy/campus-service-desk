@@ -1,0 +1,128 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.7 | packaged by Anaconda, Inc. | (main, Oct  4 2024, 13:17:27) [MSC v.1929 64 bit (AMD64)]",
+  "time": "2026-12-07T04:55:40.592718+00:00",
+  "checks": [
+    "photo HTTP upload -> chat retry/dedup -> transfer revokes old detail/chat/photo -> two repair rounds -> reporter confirmation -> unique rating/moderation -> notifications/statistics/filter",
+    "330-day closed photo cannot be disposed; chat/photo/audit survive 90-day log rotation; all P1 models/hash/permissions survive isolated backup restore; source DB unchanged"
+  ],
+  "counts": {
+    "chat.ChatMessage": 1,
+    "tickets.TicketHistory": 607,
+    "tickets.TicketPhoto": 1,
+    "tickets.TicketPhotoAccess": 1,
+    "tickets.TicketRating": 1,
+    "tickets.RatingModeration": 1,
+    "notifications.ConfirmationReminder": 1,
+    "notifications.Notification": 408,
+    "notifications.NotificationEvent": 406
+  },
+  "source_database_unchanged": true,
+  "semantic_checks": [
+    "exact chat HTTP response for reporter/new worker",
+    "message ticket/sender/content/client ID/time",
+    "repair result ticket/worker/round and confirmation",
+    "event ticket/key/kind and every notification recipient",
+    "reminder result/sequence/time/event and original reporter",
+    "combined filter exact ticket IDs and total"
+  ],
+  "verified_records": {
+    "chat.ChatMessage": [
+      {
+        "id": 1,
+        "ticket_id": 1,
+        "sender_id": 1,
+        "content": "联合验收消息",
+        "client_id": "130656b3-1e67-44a4-9a22-113bca7252dd",
+        "created_at": "2026-01-11T04:55:39.438Z"
+      }
+    ],
+    "tickets.RepairResult": [
+      {
+        "id": 1,
+        "ticket_id": 1,
+        "round_number": 1,
+        "worker_id": 12,
+        "content": "第一轮维修",
+        "created_at": "2026-12-07T04:55:39.275Z"
+      },
+      {
+        "id": 2,
+        "ticket_id": 1,
+        "round_number": 2,
+        "worker_id": 12,
+        "content": "第二轮维修",
+        "created_at": "2026-12-07T04:55:39.309Z"
+      }
+    ],
+    "tickets.RepairConfirmation": [
+      {
+        "id": 1,
+        "result_id": 1,
+        "reporter_id": 1,
+        "decision": "unresolved",
+        "reason": "仍未解决"
+      },
+      {
+        "id": 2,
+        "result_id": 2,
+        "reporter_id": 1,
+        "decision": "resolved",
+        "reason": ""
+      }
+    ],
+    "notifications.NotificationEvent": [
+      {
+        "id": 401,
+        "event_key": "chat.chatmessage:1",
+        "kind": "chat",
+        "ticket_id": 1,
+        "account_id": null
+      },
+      {
+        "id": 404,
+        "event_key": "confirmation_reminder:1:1",
+        "kind": "confirmation_reminder",
+        "ticket_id": 1,
+        "account_id": null
+      }
+    ],
+    "notifications.Notification": [
+      {
+        "id": 401,
+        "event_id": 401,
+        "recipient_id": 11,
+        "read_at": null
+      },
+      {
+        "id": 406,
+        "event_id": 404,
+        "recipient_id": 1,
+        "read_at": null
+      }
+    ],
+    "notifications.ConfirmationReminder": [
+      {
+        "id": 1,
+        "result_id": 1,
+        "sequence": 1,
+        "sent_at": "2026-12-09T04:55:39.275Z",
+        "event_id": 404
+      }
+    ]
+  },
+  "verified_chat_response": {
+    "messages": [
+      {
+        "id": 1,
+        "sender_id": 1,
+        "sender": "验收用户0",
+        "content": "联合验收消息",
+        "created_at": "2026-01-11T04:55:39.438985+00:00"
+      }
+    ],
+    "has_more": false,
+    "can_send": false,
+    "notice": "当前工单只可查看历史，不能发送。"
+  }
+}

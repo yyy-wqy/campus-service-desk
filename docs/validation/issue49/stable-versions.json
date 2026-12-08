@@ -1,0 +1,10 @@
+{
+  "chrome": {
+    "source": "https://versionhistory.googleapis.com/v1/chrome/platforms/win/channels/stable/versions?pageSize=1",
+    "version": "159.0.8154.59"
+  },
+  "edge": {
+    "source": "https://edgeupdates.microsoft.com/api/products?view=enterprise",
+    "version": "158.0.4370.61"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "date": "2026-12-07",
+  "reviewed_commit": "4e245be37e41cd588b351c48f784d5df7d7bdcb6",
+  "review_findings_confirmed": 2,
+  "django_tests": 418,
+  "django_seconds": 72.747,
+  "fault_injection_tests": 6,
+  "recovery": "passed with exact content/ownership/round comparison",
+  "browser_groups": [
+    "Chrome159",
+    "Chrome158",
+    "Edge158",
+    "Edge157"
+  ],
+  "filtered_total": 196,
+  "first_two_pages_verified": true,
+  "system_check": "passed",
+  "migration_check": "passed",
+  "compile_check": "passed",
+  "performance_samples": "unchanged 2026-12-06 run"
+}
