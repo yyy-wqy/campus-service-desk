@@ -33,6 +33,29 @@ class HousingForm(forms.Form):
         ).order_by("name")
 
 
+class StudentHousingForm(HousingForm):
+    room_number_entered = forms.BooleanField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, current=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.current = current
+        if current:
+            self.initial.update(building=current.building_id, room_number=current.room_number)
+        self.fields["room_number"].help_text = "切换楼栋会清空宿舍号，请按新楼栋重新填写。"
+
+    def clean(self):
+        cleaned = super().clean()
+        building = cleaned.get("building")
+        if (
+            self.current and building and building.pk != self.current.building_id
+            and cleaned.get("room_number") == self.current.room_number
+            and not cleaned.get("room_number_entered")
+        ):
+            # A cached or script-disabled form can still submit the old prefill.
+            cleaned["room_number"] = ""
+        return cleaned
+
+
 class BuildingForm(forms.ModelForm):
     class Meta:
         model = Building

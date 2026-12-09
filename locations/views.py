@@ -13,8 +13,8 @@ from .forms import (
     AdminHousingForm,
     BuildingForm,
     FaultCategoryForm,
-    HousingForm,
     PublicAreaOptionForm,
+    StudentHousingForm,
 )
 from .housing import (
     change_own_building,
@@ -54,9 +54,9 @@ def housing(request):
         messages.error(request, exc.messages[0])
         current, history = None, []
 
-    form = HousingForm(
+    form = StudentHousingForm(
         request.POST if request.method == "POST" else None,
-        initial={"building": current.building_id, "room_number": current.room_number} if current else None,
+        current=current,
     )
     if request.method == "POST" and form.is_valid():
         try:

@@ -115,6 +115,41 @@ class HousingChangeTests(TestCase):
         with self.assertRaises(HousingChangeTooSoon):
             change_own_building(self.student, self.dorm_c)
 
+    def test_move_with_unedited_form_prefill_does_not_copy_old_room(self):
+        change_own_building(self.student, self.dorm_a, room_number="A101")
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        page = self.client.get(url)
+        form = page.context["form"]
+        self.assertEqual(form["building"].value(), self.dorm_a.pk)
+        self.assertEqual(form["room_number"].value(), "A101")
+        response = self.client.post(url, {
+            "building": self.dorm_b.pk,
+            "room_number": form["room_number"].value(),
+            "room_number_entered": form["room_number_entered"].value() or "",
+        })
+
+        self.assertRedirects(response, url)
+        housing = StudentHousing.objects.get(student=self.student)
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_b.pk, ""))
+        log = HousingChangeLog.objects.filter(student=self.student).latest("pk")
+        self.assertEqual((log.from_building_id, log.from_room_number), (self.dorm_a.pk, "A101"))
+        self.assertEqual((log.to_building_id, log.to_room_number), (self.dorm_b.pk, ""))
+
+    def test_student_can_enter_the_same_room_number_again_after_switching_buildings(self):
+        change_own_building(self.student, self.dorm_a, room_number="101")
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        response = self.client.post(url, {
+            "building": self.dorm_b.pk, "room_number": "101", "room_number_entered": "true",
+        })
+
+        self.assertRedirects(response, url)
+        housing = StudentHousing.objects.get(student=self.student)
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_b.pk, "101"))
+        log = HousingChangeLog.objects.filter(student=self.student).latest("pk")
+        self.assertEqual((log.to_building_id, log.to_room_number), (self.dorm_b.pk, "101"))
+
     def test_change_does_not_touch_other_profile_fields(self):
         self.student.real_name = "张三"
         self.student.phone = "13900001111"
