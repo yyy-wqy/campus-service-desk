@@ -92,12 +92,12 @@ class PublicAreaOptionAdmin(BusinessAdminOnly):
 
 @admin.register(StudentHousing)
 class StudentHousingAdmin(BusinessAdminOnly):
-    """只读：住宿楼栋必须通过 /locations/manage/housing/ 修改，才能留痕。"""
+    """只读：住宿档案通过业务管理页面修改并留痕。"""
 
-    list_display = ["student", "building", "last_self_change_at", "updated_at"]
+    list_display = ["student", "building", "room_number", "last_self_change_at", "updated_at"]
     list_filter = ["building"]
     search_fields = ["student__username", "student__real_name"]
-    readonly_fields = ("student", "building", "last_self_change_at", "updated_at")
+    readonly_fields = ("student", "building", "room_number", "last_self_change_at", "updated_at")
 
     def has_add_permission(self, request):
         return False

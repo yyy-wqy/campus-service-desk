@@ -3,6 +3,7 @@
 {% block content %}
 <h1>住宿信息</h1>
 <p>当前住宿楼栋：{% if housing %}{{ housing.building.name }}{% else %}未填写{% endif %}</p>
+{% if housing %}<p>当前宿舍号：{{ housing.room_number|default:"未填写" }}</p>{% endif %}
 {% if next_allowed_at %}
   <p class="field-help">每 30 天可自行更换 1 次住宿楼栋，下次可自助更换时间：{{ next_allowed_at|date:"Y-m-d H:i" }}</p>
 {% endif %}
@@ -15,13 +16,15 @@
 <h2>变更记录</h2>
 {% if history %}
 <table class="data-table">
-  <thead><tr><th>时间</th><th>原楼栋</th><th>新楼栋</th><th>操作人</th><th>来源</th></tr></thead>
+  <thead><tr><th>时间</th><th>原楼栋</th><th>原宿舍号</th><th>新楼栋</th><th>新宿舍号</th><th>操作人</th><th>来源</th></tr></thead>
   <tbody>
     {% for item in history %}
       <tr>
         <td>{{ item.created_at|date:"Y-m-d H:i" }}</td>
         <td>{{ item.from_building_name|default:"未填写" }}</td>
+        <td>{{ item.from_room_number|default:"—" }}</td>
         <td>{{ item.to_building_name }}</td>
+        <td>{{ item.to_room_number|default:"—" }}</td>
         <td>{{ item.actor.real_name|default:item.actor.username }}</td>
         <td>{{ item.get_source_display }}</td>
       </tr>

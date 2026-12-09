@@ -13,7 +13,9 @@ class User(AbstractUser):
         ADMIN = "admin", "管理员"
 
     class ApprovalStatus(models.TextChoices):
+        DRAFT = "draft", "待提交"
         PENDING = "pending", "待审核"
+        NEEDS_MORE = "needs_more", "待补充"
         APPROVED = "approved", "已通过"
         REJECTED = "rejected", "未通过"
 
@@ -52,18 +54,28 @@ class User(AbstractUser):
         return super().save(*args, **kwargs)
 
     @property
+    def has_valid_approval_status(self):
+        if self.approval_status in {self.ApprovalStatus.DRAFT, self.ApprovalStatus.NEEDS_MORE}:
+            return self.role == self.Role.MAINTENANCE
+        return self.approval_status in self.ApprovalStatus.values
+
+    @property
     def can_handle_maintenance(self):
         return (
             self.role == self.Role.MAINTENANCE and self.is_active
             and self.approval_status == self.ApprovalStatus.APPROVED
-            and MaintenanceApplication.objects.filter(worker=self, status="approved").exists()
+            and MaintenanceApplication.objects.filter(worker=self, status=MaintenanceApplication.Status.APPROVED).exists()
         )
 
 
 class TeacherReview(models.Model):
     teacher = models.ForeignKey(User, on_delete=models.PROTECT, related_name="review_history")
     reviewer = models.ForeignKey(User, on_delete=models.PROTECT, related_name="reviews_performed")
-    result = models.CharField(max_length=20, choices=User.ApprovalStatus.choices)
+    result = models.CharField(max_length=20, choices=[
+        (status.value, status.label) for status in (
+            User.ApprovalStatus.PENDING, User.ApprovalStatus.APPROVED, User.ApprovalStatus.REJECTED,
+        )
+    ])
     reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -83,12 +95,7 @@ class LoginProtection(models.Model):
 
 
 class MaintenanceApplication(models.Model):
-    class Status(models.TextChoices):
-        DRAFT = "draft", "待提交"
-        PENDING = "pending", "待审核"
-        NEEDS_MORE = "needs_more", "待补充"
-        APPROVED = "approved", "已通过"
-        REJECTED = "rejected", "未通过"
+    Status = User.ApprovalStatus
 
     worker = models.OneToOneField(User, on_delete=models.PROTECT, related_name="qualification_application")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)

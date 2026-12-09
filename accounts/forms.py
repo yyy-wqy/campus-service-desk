@@ -5,7 +5,7 @@ from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 
-from .models import User
+from .models import MaintenanceApplication, User
 from .contact_validation import validate_contact
 
 
@@ -107,16 +107,18 @@ class RegistrationForm(UserCreationForm):
 
     def save(self, commit=True):
         user = super().save(commit=False)
-        user.approval_status = (
-            User.ApprovalStatus.APPROVED
-            if user.role == User.Role.STUDENT
-            else User.ApprovalStatus.PENDING
-        )
+        user.approval_status = {
+            User.Role.STUDENT: User.ApprovalStatus.APPROVED,
+            User.Role.TEACHER: User.ApprovalStatus.PENDING,
+            User.Role.MAINTENANCE: User.ApprovalStatus.DRAFT,
+        }[user.role]
         if commit:
             for attempt in range(5):
                 try:
                     with transaction.atomic():
                         user.save()
+                        if user.role == User.Role.MAINTENANCE:
+                            MaintenanceApplication.objects.get_or_create(worker=user)
                     break
                 except IntegrityError:
                     if user.role != User.Role.MAINTENANCE or not User.objects.filter(username=user.username).exists():
@@ -124,9 +126,6 @@ class RegistrationForm(UserCreationForm):
                     user.username = "maint_" + uuid.uuid4().hex
             else:
                 raise IntegrityError("无法分配唯一维修账号，请重试。")
-            if user.role == User.Role.MAINTENANCE:
-                from .models import MaintenanceApplication
-                MaintenanceApplication.objects.get_or_create(worker=user)
         return user
 
 
@@ -166,12 +165,8 @@ class AccountAuthenticationForm(AuthenticationForm):
             raise ValidationError(
                 "账号角色异常，请联系管理员。", code="invalid_role"
             )
-        if self.allow_notification_access and user.approval_status in User.ApprovalStatus.values:
+        if self.allow_notification_access and user.has_valid_approval_status:
             return
-        if user.role == User.Role.MAINTENANCE:
-            from .models import MaintenanceApplication
-            if user.approval_status == "pending" and MaintenanceApplication.objects.filter(worker=user, status__in=["draft", "needs_more"]).exists():
-                return
         if user.approval_status == User.ApprovalStatus.PENDING:
             raise ValidationError(
                 "账号待审核，请等待管理员审核通过后再登录。", code="pending"

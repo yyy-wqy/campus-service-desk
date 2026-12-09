@@ -104,10 +104,10 @@ class PrivateMaterialSetup:
         self.options = override_settings(PRIVATE_DOCUMENT_ROOT=Path(self.directory.name) / "private", MEDIA_ROOT=Path(self.directory.name) / "public", PASSWORD_HASHERS=FAST_HASHERS)
         self.options.enable()
         self.addCleanup(self.options.disable)
-        self.worker = User.objects.create_user(username="maint_test", password=PASSWORD, role="maintenance", real_name="维修员", approval_status="pending")
+        self.worker = User.objects.create_user(username="maint_test", password=PASSWORD, role="maintenance", real_name="维修员", approval_status="draft")
         self.app = Application.objects.create(worker=self.worker)
         self.admin = User.objects.create_user(username="reviewer", role="admin", approval_status="approved")
-        self.other = User.objects.create_user(username="other", role="maintenance", approval_status="pending")
+        self.other = User.objects.create_user(username="other", role="maintenance", approval_status="draft")
         self.other_app = Application.objects.create(worker=self.other)
         self.student = User.objects.create_user(username="student", role="student", approval_status="approved")
 
@@ -134,7 +134,7 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
         response = self.client.post(reverse("accounts:register"), {"role": "maintenance", "real_name": "新维修员", "phone": "13800138000", "password1": PASSWORD, "password2": PASSWORD}, follow=True)
         user = User.objects.get(phone="13800138000")
         self.assertContains(response, user.username)
-        self.assertEqual(user.qualification_application.status, "draft")
+        self.assertEqual((user.approval_status, user.qualification_application.status), ("draft", "draft"))
         self.assertRedirects(self.client.post(reverse("accounts:login"), {"username": user.username, "password": PASSWORD}), reverse("accounts:qualifications"))
 
     def test_full_supplement_and_approval_flow_preserves_material_snapshots(self):
@@ -161,10 +161,16 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
         self.assertEqual(set(first.materials.values_list("pk", flat=True)), {employment.pk, old.pk})
         self.assertEqual((first.reviewer, first.result, first.version), (self.admin, "needs_more", 1))
         self.assertTrue(first.created_at)
+        self.worker.refresh_from_db()
+        self.app.refresh_from_db()
+        self.assertEqual((self.worker.approval_status, self.app.status), ("needs_more", "needs_more"))
+        self.assertTrue(self.worker.is_active)
         self.client.logout()
         self.assertRedirects(self.login_worker(), reverse("accounts:qualifications"))
         self.assertEqual(self.client.get("/business/").status_code, 403)
-        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("accounts:recovery_email")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("notifications:list")).status_code, 200)
         self.assertContains(self.client.get(reverse("accounts:qualifications")), "请提供清晰证书")
         self.assertRedirects(self.client.post(reverse("accounts:material_retire", args=[old.pk])), reverse("accounts:qualifications"))
         replacement = self.material("qualification")
@@ -223,7 +229,7 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
         response = self.client.post(url, {"category": "employment", "status": "approved", "approval_status": "approved", "attachment": image_upload()})
         self.assertEqual(response.status_code, 302)
         self.app.refresh_from_db(); self.worker.refresh_from_db()
-        self.assertEqual((self.app.status, self.worker.approval_status), ("draft", "pending"))
+        self.assertEqual((self.app.status, self.worker.approval_status), ("draft", "draft"))
         form = MaterialForm({"category": "employment"}, {"attachment": image_upload()})
         self.assertTrue(form.is_valid())
         with self.assertRaises(PermissionDenied):
@@ -345,6 +351,9 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
         self.client.post(url, {"reason": "结束服务"})
         event = MaintenanceDeactivation.objects.get(worker=self.worker)
         self.assertEqual((event.actor, event.reason), (self.admin, "结束服务"))
+        self.worker.refresh_from_db()
+        self.assertFalse(self.worker.is_active)
+        self.assertEqual(self.worker.approval_status, "rejected")
         self.assertEqual(worker_client.get("/business/").status_code, 403)
         self.assertNotIn(SESSION_KEY, worker_client.session)
         self.client.logout()
@@ -522,7 +531,8 @@ class ConcurrentUploadTests(PrivateMaterialSetup, TransactionTestCase):
 class QualificationMigrationTests(TransactionTestCase):
     def test_existing_accounts_keep_identity_and_need_material_review_without_silent_approval(self):
         before = ("accounts", "0003_loginprotection_user_department_and_more")
-        after = ("accounts", "0005_materialdisposal_failure_note_and_more")
+        legacy = ("accounts", "0005_materialdisposal_failure_note_and_more")
+        after = ("accounts", "0006_alter_user_approval_status")
         executor = MigrationExecutor(connection)
         try:
             executor.migrate([before])
@@ -531,12 +541,39 @@ class QualificationMigrationTests(TransactionTestCase):
                 HistoricalUser.objects.create(username=f"legacy_{status}", role="maintenance", approval_status=status, real_name="原姓名", phone=f"1380013800{index}", organization_number="UNIT-OLD")
             HistoricalUser.objects.create(username="legacy_student", role="student")
             executor = MigrationExecutor(connection)
-            executor.migrate([after])
-            self.assertEqual(Application.objects.count(), 3)
+            executor.migrate([legacy])
+            old_apps = executor.loader.project_state([legacy]).apps
+            OldUser = old_apps.get_model("accounts", "User")
+            OldApplication = old_apps.get_model("accounts", "MaintenanceApplication")
+            for username, user_status, application_status in (
+                ("supplement", "pending", "needs_more"),
+                ("blocked_mismatch", "pending", "approved"),
+                ("approved_and_disabled", "approved", "approved"),
+                ("missing_application", "pending", None),
+            ):
+                worker = OldUser.objects.create(
+                    username=username, role="maintenance", approval_status=user_status,
+                    is_active=username != "approved_and_disabled",
+                )
+                if application_status is not None:
+                    OldApplication.objects.create(worker=worker, status=application_status)
+
+            MigrationExecutor(connection).migrate([after])
+            self.assertEqual(Application.objects.count(), 7)
             for status in ("pending", "approved", "rejected"):
                 user = User.objects.get(username=f"legacy_{status}")
-                self.assertEqual((user.approval_status, user.real_name, user.organization_number), (status, "原姓名", "UNIT-OLD"))
-                self.assertEqual(user.qualification_application.status, "rejected" if status == "rejected" else "draft")
+                expected = "rejected" if status == "rejected" else "draft"
+                self.assertEqual((user.approval_status, user.real_name, user.organization_number), (expected, "原姓名", "UNIT-OLD"))
+                self.assertEqual(user.qualification_application.status, expected)
                 self.assertFalse(user.can_handle_maintenance)
+            for username, status in (
+                ("supplement", "needs_more"), ("blocked_mismatch", "pending"),
+                ("approved_and_disabled", "approved"), ("missing_application", "draft"),
+            ):
+                worker = User.objects.get(username=username)
+                self.assertEqual((worker.approval_status, worker.qualification_application.status), (status, status))
+                self.assertFalse(worker.can_handle_maintenance)
+            self.assertFalse(User.objects.get(username="approved_and_disabled").is_active)
+            self.assertEqual(User.objects.get(username="legacy_student").approval_status, "pending")
         finally:
             MigrationExecutor(connection).migrate([after])

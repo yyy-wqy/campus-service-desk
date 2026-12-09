@@ -41,7 +41,7 @@ def _require_admin(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def housing(request):
-    """学生填写或更换本人住宿楼栋。"""
+    """学生填写或修改本人住宿信息。"""
 
     if request.user.role != User.Role.STUDENT:
         raise PermissionDenied
@@ -56,11 +56,14 @@ def housing(request):
 
     form = HousingForm(
         request.POST if request.method == "POST" else None,
-        initial={"building": current.building_id} if current else None,
+        initial={"building": current.building_id, "room_number": current.room_number} if current else None,
     )
     if request.method == "POST" and form.is_valid():
         try:
-            change_own_building(request.user, form.cleaned_data["building"])
+            change_own_building(
+                request.user, form.cleaned_data["building"],
+                room_number=form.cleaned_data["room_number"] if "room_number" in form.data else None,
+            )
         except ValidationError as exc:
             # 换楼过于频繁、并发写锁竞争或楼栋状态变化，都落到表单提示。
             form.add_error(None, exc.messages[0])
@@ -100,7 +103,7 @@ def manage(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def manage_housing(request):
-    """管理员代学生修改住宿楼栋，并留下操作人、时间和前后值。"""
+    """管理员代学生修改住宿信息，并记录原因和前后值。"""
 
     _require_admin(request)
     form = AdminHousingForm(request.POST if request.method == "POST" else None)
@@ -110,11 +113,13 @@ def manage_housing(request):
                 form.cleaned_data["student"],
                 form.cleaned_data["building"],
                 request.user,
+                reason=form.cleaned_data["reason"],
+                room_number=form.cleaned_data["room_number"],
             )
         except ValidationError as exc:
             form.add_error(None, exc.messages[0])
         else:
-            messages.success(request, "住宿楼栋已更新，并已记录操作人、时间和前后楼栋。")
+            messages.success(request, "住宿信息已保存。实际变更已记入审计记录。")
             return redirect("locations:manage_housing")
 
     return render(

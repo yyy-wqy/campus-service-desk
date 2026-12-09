@@ -43,6 +43,6 @@ def current_recipient(user):
         raise PermissionDenied
     current = User.objects.filter(pk=user.pk, is_active=True, role__in=User.Role.values,
                                   approval_status__in=User.ApprovalStatus.values).first()
-    if current is None:
+    if current is None or not current.has_valid_approval_status:
         raise PermissionDenied
     return current

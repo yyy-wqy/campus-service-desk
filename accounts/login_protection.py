@@ -1,12 +1,14 @@
 from datetime import timedelta
+from http import HTTPStatus
 import time
 import threading
 
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import OperationalError, transaction
 from django.db.models import F
 from django.utils import timezone
+from django.utils.deprecation import MiddlewareMixin
 
 from .models import LoginProtection, User
 
@@ -15,6 +17,21 @@ LOCK_MESSAGE = "连续登录失败过多，账号已锁定，请15分钟后重�
 UNKNOWN_ATTEMPT_LIMIT = 30
 UNKNOWN_WINDOW_SECONDS = 15 * 60
 _locks = [threading.RLock() for _ in range(64)]
+
+
+class LoginThrottleResponseMiddleware(MiddlewareMixin):
+    """Keep the existing login form and report throttled POSTs as HTTP 429."""
+
+    def process_template_response(self, request, response):
+        match = request.resolver_match
+        if request.method == "POST" and match and match.view_name in {"accounts:login", "admin:login"}:
+            form = (response.context_data or {}).get("form")
+            if form is not None and any(
+                form.has_error(NON_FIELD_ERRORS, code)
+                for code in ("locked", "unknown_login_throttled")
+            ):
+                response.status_code = HTTPStatus.TOO_MANY_REQUESTS
+        return response
 
 
 def protected_clean(form, authenticate_clean):

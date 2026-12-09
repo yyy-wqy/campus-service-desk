@@ -116,7 +116,7 @@ class PublicAreaOption(models.Model):
         ]
 
 
-# 学生住宿档案：一生一档，只记录当前楼栋
+# 学生住宿档案：一生一档，记录当前楼栋和宿舍号
 class StudentHousing(models.Model):
     student = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -131,6 +131,7 @@ class StudentHousing(models.Model):
         verbose_name="住宿楼栋",
         limit_choices_to={"building_type": "dorm"},
     )
+    room_number = models.CharField("宿舍号", max_length=50, blank=True)
     last_self_change_at = models.DateTimeField(
         "最近一次自助变更时间", null=True, blank=True
     )
@@ -179,6 +180,9 @@ class HousingChangeLog(models.Model):
     )
     from_building_name = models.CharField("原楼栋名称快照", max_length=100, blank=True)
     to_building_name = models.CharField("新楼栋名称快照", max_length=100)
+    from_room_number = models.CharField("原宿舍号", max_length=50, blank=True)
+    to_room_number = models.CharField("新宿舍号", max_length=50, blank=True)
+    reason = models.TextField("修改原因", blank=True)
     created_at = models.DateTimeField("记录时间", auto_now_add=True)
 
     def __str__(self):

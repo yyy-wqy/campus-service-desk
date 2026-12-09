@@ -81,7 +81,7 @@ def submit_application(application_id, worker):
     app.status = Application.Status.PENDING
     app.version += 1
     app.save()
-    User.objects.filter(pk=worker.pk).update(approval_status="pending", approval_reason="")
+    User.objects.filter(pk=worker.pk).update(approval_status=app.status, approval_reason="")
     return app
 
 
@@ -100,17 +100,18 @@ def review_application(application_id, actor, result, reason, version):
         raise ValidationError("申请材料已更新，请刷新页面并重新核验。")
     if app.status != Application.Status.PENDING or not app.worker.is_active:
         raise ValidationError("仅可审核启用账号的待审核申请。")
-    if result not in {"approved", "needs_more", "rejected"}:
+    if result not in {Application.Status.APPROVED, Application.Status.NEEDS_MORE, Application.Status.REJECTED}:
         raise ValidationError("无效审核结果。")
-    if result != "approved" and not reason.strip():
+    reason = reason.strip()
+    if result != Application.Status.APPROVED and not reason:
         raise ValidationError("要求补充或拒绝必须填写原因。")
-    if result == "approved":
+    if result == Application.Status.APPROVED:
         require_complete(app)
-    review = MaintenanceReview.objects.create(application=app, reviewer=actor, version=app.version, result=result, reason=reason.strip())
+    review = MaintenanceReview.objects.create(application=app, reviewer=actor, version=app.version, result=result, reason=reason)
     review.materials.set(app.materials.filter(active=True))
     app.status = result
     app.save()
-    User.objects.filter(pk=app.worker_id).update(approval_status="approved" if result == "approved" else "pending" if result == "needs_more" else "rejected", approval_reason=reason.strip())
+    User.objects.filter(pk=app.worker_id).update(approval_status=app.status, approval_reason=reason)
     return review
 
 

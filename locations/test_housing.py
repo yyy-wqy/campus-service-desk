@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, close_old_connections
 from django.test import Client, TestCase, TransactionTestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
@@ -92,6 +93,28 @@ class HousingChangeTests(TestCase):
         # 首次填写 1 条 + 一次实际变更 1 条 = 2 条
         self.assertEqual(HousingChangeLog.objects.filter(student=self.student).count(), 2)
 
+    def test_student_room_change_is_visible_and_does_not_restart_building_cooldown(self):
+        change_own_building(self.student, self.dorm_a, room_number="A101")
+        moved = change_own_building(self.student, self.dorm_b)
+        self.assertEqual(moved.room_number, "")
+        last_self_change = moved.last_self_change_at
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        for room in ("201-A", "202-B"):
+            response = self.client.post(url, {"building": self.dorm_b.pk, "room_number": room})
+            self.assertRedirects(response, url)
+
+        moved.refresh_from_db()
+        log = HousingChangeLog.objects.latest("pk")
+        self.assertEqual(moved.room_number, "202-B")
+        self.assertEqual(moved.last_self_change_at, last_self_change)
+        self.assertEqual((log.from_room_number, log.to_room_number), ("201-A", "202-B"))
+        self.assertEqual(log.from_building_id, log.to_building_id)
+        self.assertContains(self.client.get(url), "202-B")
+        self.assertContains(self.client.get(reverse("accounts:profile")), "202-B")
+        with self.assertRaises(HousingChangeTooSoon):
+            change_own_building(self.student, self.dorm_c)
+
     def test_change_does_not_touch_other_profile_fields(self):
         self.student.real_name = "张三"
         self.student.phone = "13900001111"
@@ -120,7 +143,7 @@ class HousingChangeTests(TestCase):
             change_own_building(self.student, self.dorm_b)
 
         with patch("locations.housing.timezone.now", return_value=start + timedelta(minutes=1)):
-            set_building_by_admin(self.student, self.dorm_c, admin)
+            set_building_by_admin(self.student, self.dorm_c, admin, reason="临时调宿")
 
         housing = StudentHousing.objects.get(student=self.student)
         self.assertEqual(housing.building, self.dorm_c)
@@ -137,6 +160,7 @@ class HousingChangeTests(TestCase):
         self.assertEqual(log.actor, admin)
         self.assertEqual(log.from_building_name, "2号宿舍楼")
         self.assertEqual(log.to_building_name, "3号宿舍楼")
+        self.assertEqual(log.reason, "临时调宿")
 
     def test_change_log_is_append_only(self):
         change_own_building(self.student, self.dorm_a)

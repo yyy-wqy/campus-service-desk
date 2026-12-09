@@ -2,8 +2,10 @@ import time
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, OperationalError, models, transaction
+from django.db import OperationalError, models, transaction
 from django.utils import timezone
+
+from accounts.models import User
 
 from .models import Building, HousingChangeLog, StudentHousing
 
@@ -77,153 +79,101 @@ def _check_target(building):
         raise ValidationError({"building": "该楼栋已停用，请重新选择。"})
 
 
-def _log_change(student, actor, source, from_building, to_building):
+def _log_change(student, actor, source, previous, current, reason):
     HousingChangeLog.objects.create(
         student=student,
         actor=actor,
         source=source,
-        from_building=from_building,
-        to_building=to_building,
-        from_building_name=from_building.name if from_building else "",
-        to_building_name=to_building.name,
+        from_building=previous.building if previous else None,
+        to_building=current.building,
+        from_building_name=previous.building.name if previous else "",
+        to_building_name=current.building.name,
+        from_room_number=previous.room_number if previous else "",
+        to_room_number=current.room_number,
+        reason=reason,
     )
 
 
-def _building_is_reportable_dorm(building_id):
-    """数据库当前状态是否仍为可用宿舍楼。"""
-
-    return Building.objects.filter(
-        pk=building_id, building_type=DORM, is_active=True
-    ).exists()
+def _reportable_dorm(building):
+    return Building.objects.filter(pk=building.pk, building_type=DORM, is_active=True)
 
 
-def _apply_change(housing, building, now):
-    """带时间和楼栋条件的 UPDATE；返回受影响行数。
-
-    条件里带上“目标楼栋仍是可用宿舍楼”，保证管理员把楼栋改成教学楼后，
-    即使学生请求用的是旧对象，也不会把住宿档案写进教学楼。
-    """
-
-    return (
-        StudentHousing.objects.filter(pk=housing.pk)
-        .filter(
+def _apply_change(housing, building, room_number, now, *, self_building_change):
+    changes = StudentHousing.objects.filter(pk=housing.pk).filter(
+        models.Exists(_reportable_dorm(building))
+    )
+    values = {"building": building, "room_number": room_number, "updated_at": now}
+    if self_building_change:
+        changes = changes.filter(
             models.Q(last_self_change_at__isnull=True)
             | models.Q(last_self_change_at__lte=now - HOUSING_CHANGE_INTERVAL)
         )
-        .filter(
-            models.Exists(
-                Building.objects.filter(
-                    pk=building.pk, building_type=DORM, is_active=True
-                )
-            )
-        )
-        .update(building=building, last_self_change_at=now, updated_at=now)
-    )
+        values["last_self_change_at"] = now
+    return changes.update(**values)
 
 
-def _raise_change_failure(housing, building, now):
-    """UPDATE 没生效时给出准确原因：楼栋变了，还是 30 天未到。"""
-
-    if not _building_is_reportable_dorm(building.pk):
+def _check_current_target(building):
+    if not _reportable_dorm(building).exists():
         raise ValidationError(
             {"building": "该楼栋已改为教学楼或已停用，请重新选择。"}
         )
-    fresh = StudentHousing.objects.select_related("building").get(pk=housing.pk)
-    raise HousingChangeTooSoon(next_allowed_change(fresh) or now)
 
 
-def _change_own_once(student, building):
+@transaction.atomic
+def _save_housing(student, building, room_number, *, actor, source, reason=""):
     _check_target(building)
+    # Serialize changes for the same student, including the initial assignment.
+    # On SQLite the write lock and retry handle concurrent changes.
+    User.objects.select_for_update().only("pk").get(pk=student.pk)
     now = timezone.now()
-    with transaction.atomic():
-        housing = StudentHousing.objects.select_related("building").filter(student=student).first()
-        if housing is None:
-            try:
-                with transaction.atomic():
-                    StudentHousing.objects.create(student=student, building=building)
-                    # 先写入取得写锁，再复核楼栋当前状态，避免与管理员改类型并发。
-                    if not _building_is_reportable_dorm(building.pk):
-                        raise ValidationError(
-                            {"building": "该楼栋已改为教学楼或已停用，请重新选择。"}
-                        )
-            except IntegrityError:
-                # 并发首次填写：另一个请求已经建好档案，转为变更流程。
-                housing = StudentHousing.objects.select_related("building").get(student=student)
-            else:
-                _log_change(student, student, HousingChangeLog.Source.SELF, None, building)
-                return StudentHousing.objects.get(student=student)
+    previous = StudentHousing.objects.select_related("building").filter(student=student).first()
+    same_building = previous is not None and previous.building_id == building.pk
+    if room_number is None:
+        room_number = previous.room_number if same_building else ""
+    else:
+        room_number = room_number.strip()
+        StudentHousing._meta.get_field("room_number").run_validators(room_number)
 
-        if housing.building_id == building.pk:
-            return housing
-
-        next_allowed = next_allowed_change(housing)
-        if next_allowed is not None and now < next_allowed:
-            raise HousingChangeTooSoon(next_allowed)
-
-        old_building = housing.building
-        updated = _apply_change(housing, building, now)
-        if not updated:
-            _raise_change_failure(housing, building, now)
-
-        _log_change(student, student, HousingChangeLog.Source.SELF, old_building, building)
-        return StudentHousing.objects.get(pk=housing.pk)
-
-
-def change_own_building(student, building):
-    """学生自助填写或更换住宿楼栋。
-
-    - 首次填写不计次、不启动冷却；
-    - 同一楼栋重复保存不计次；
-    - 楼栋实际变更后，满 30 天（含第 30 天整）才允许下一次自助变更；
-    - 并发请求通过带条件的 UPDATE 保证只有一次生效；
-    - 数据库写锁竞争做有限重试，最终给出可读提示而不是 500。
-    """
-
-    return _run_with_lock_retry(_change_own_once, student, building)
-
-
-def _admin_change_once(student, building, actor):
-    _check_target(building)
-    now = timezone.now()
-    with transaction.atomic():
-        housing = StudentHousing.objects.select_related("building").filter(student=student).first()
-        if housing is None:
-            StudentHousing.objects.create(student=student, building=building)
-            if not _building_is_reportable_dorm(building.pk):
-                raise ValidationError(
-                    {"building": "该楼栋已改为教学楼或已停用，请重新选择。"}
-                )
-            _log_change(student, actor, HousingChangeLog.Source.ADMIN, None, building)
-            return StudentHousing.objects.get(student=student)
-
-        if housing.building_id == building.pk:
-            return housing
-
-        old_building = housing.building
-        updated = (
-            StudentHousing.objects.filter(pk=housing.pk)
-            .filter(
-                models.Exists(
-                    Building.objects.filter(
-                        pk=building.pk, building_type=DORM, is_active=True
-                    )
-                )
-            )
-            .update(building=building, updated_at=now)
+    if previous is None:
+        current = StudentHousing.objects.create(
+            student=student, building=building, room_number=room_number,
+        )
+        _check_current_target(building)
+    elif same_building and previous.room_number == room_number:
+        return previous
+    else:
+        self_building_change = not same_building and source == HousingChangeLog.Source.SELF
+        if self_building_change:
+            next_allowed = next_allowed_change(previous)
+            if next_allowed is not None and now < next_allowed:
+                raise HousingChangeTooSoon(next_allowed)
+        updated = _apply_change(
+            previous, building, room_number, now, self_building_change=self_building_change,
         )
         if not updated:
-            raise ValidationError(
-                {"building": "该楼栋已改为教学楼或已停用，请重新选择。"}
-            )
-        _log_change(student, actor, HousingChangeLog.Source.ADMIN, old_building, building)
-        return StudentHousing.objects.get(pk=housing.pk)
+            _check_current_target(building)
+            fresh = StudentHousing.objects.get(pk=previous.pk)
+            raise HousingChangeTooSoon(next_allowed_change(fresh) or now)
+        current = StudentHousing.objects.get(pk=previous.pk)
+
+    _log_change(student, actor, source, previous, current, reason)
+    return current
 
 
-def set_building_by_admin(student, building, actor):
-    """管理员随时修改住宿楼栋。
+def change_own_building(student, building, *, room_number=None):
+    """首次填写和同楼修改宿舍号不计入换楼冷却。"""
+    return _run_with_lock_retry(
+        _save_housing, student, building, room_number,
+        actor=student, source=HousingChangeLog.Source.SELF,
+    )
 
-    不计入学生的自助次数，也不重置学生的 30 天冷却，只做单独留痕。
-    后台（Django admin 与基础资料管理页）都必须通过本函数写入，避免无痕修改。
-    """
 
-    return _run_with_lock_retry(_admin_change_once, student, building, actor)
+def set_building_by_admin(student, building, actor, *, reason, room_number=None):
+    """管理员修改需记录原因，且保留学生的自助变更时间。"""
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError({"reason": "请填写修改原因。"})
+    return _run_with_lock_retry(
+        _save_housing, student, building, room_number,
+        actor=actor, source=HousingChangeLog.Source.ADMIN, reason=reason,
+    )

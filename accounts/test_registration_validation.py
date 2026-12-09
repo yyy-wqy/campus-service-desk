@@ -86,7 +86,10 @@ class RegistrationFormatTests(TestCase):
                 self.assertEqual(user.phone, f"0000000000{index}")
                 self.assertTrue(user.check_password(PASSWORD))
                 self.assertEqual(user.role, role)
-                self.assertEqual(user.approval_status, "approved" if role == "student" else "pending")
+                self.assertEqual(
+                    user.approval_status,
+                    {"student": "approved", "teacher": "pending", "maintenance": "draft"}[role],
+                )
                 self.assertFalse(user.is_staff)
                 self.assertFalse(user.is_superuser)
                 self.assertNotIn(SESSION_KEY, self.client.session)

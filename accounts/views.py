@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.views import LoginView, LogoutView
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .forms import PortalAuthenticationForm, RegistrationForm
@@ -30,7 +31,7 @@ def register(request):
                 raise
         else:
             if user.role == User.Role.MAINTENANCE:
-                messages.success(request, "注册成功，账号待审核。请先登录提交维修资质材料，审核通过后即可处理维修任务。")
+                messages.success(request, "注册成功。请先登录提交维修资质材料，审核通过后即可处理维修任务。")
             elif user.approval_status == User.ApprovalStatus.APPROVED:
                 messages.success(request, "注册成功，请使用账号和密码登录。")
             else:
@@ -47,10 +48,8 @@ class AccountLoginView(LoginView):
 
     def get_success_url(self):
         user = self.request.user
-        from django.urls import reverse
         if user.role == User.Role.MAINTENANCE and not user.can_handle_maintenance:
-            from .models import MaintenanceApplication
-            if MaintenanceApplication.objects.filter(worker=user, status__in=["draft", "needs_more"]).exists():
+            if user.approval_status in {User.ApprovalStatus.DRAFT, User.ApprovalStatus.NEEDS_MORE}:
                 return reverse("accounts:qualifications")
             return reverse("notifications:list")
         if user.approval_status != User.ApprovalStatus.APPROVED:
