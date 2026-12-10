@@ -18,6 +18,7 @@ from .p2_contracts import (
     MaterialVersion,
     NotificationProvider,
     VerificationStatus,
+    VerifiedDeliveryLookup,
     VerifiedIdentity,
 )
 
@@ -68,9 +69,9 @@ class NotificationContractTests(TestCase):
     def test_lost_response_remains_unknown_until_correlated_evidence(self):
         self.provider.send.return_value = DeliveryResult(self.key, DeliveryStatus.UNKNOWN)
         uncertain = self.provider.send(self.request)
-        self.provider.lookup.return_value = uncertain
+        self.provider.lookup.return_value = None
 
-        self.assertEqual(self.provider.lookup(uncertain).status, DeliveryStatus.UNKNOWN)
+        self.assertIs(uncertain.reconcile_lookup(self.provider.lookup(uncertain)), uncertain)
         self.assertFalse(uncertain.safe_to_retry_without_provider_deduplication)
         self.provider.send.assert_called_once_with(self.request)
         self.assertNotIn(self.request.destination, repr(self.request))
@@ -78,10 +79,11 @@ class NotificationContractTests(TestCase):
     def test_acceptance_and_delivery_are_separate_and_receipt_matches_one_attempt(self):
         accepted = DeliveryResult(self.key, DeliveryStatus.ACCEPTED, "provider-ref-1")
         self.provider.send.return_value = accepted
-        self.provider.lookup.return_value = replace(accepted, status=DeliveryStatus.DELIVERED)
+        receipt = replace(accepted, status=DeliveryStatus.DELIVERED)
+        self.provider.lookup.return_value = VerifiedDeliveryLookup(receipt)
 
         sent = self.provider.send(self.request)
-        receipt = self.provider.lookup(sent)
+        self.assertEqual(sent.reconcile_lookup(self.provider.lookup(sent)), receipt)
         self.assertEqual(sent.status, DeliveryStatus.ACCEPTED)
         self.assertEqual(receipt.status, DeliveryStatus.DELIVERED)
         self.assertTrue(sent.matches_receipt(receipt))
@@ -89,6 +91,43 @@ class NotificationContractTests(TestCase):
         self.assertFalse(sent.matches_receipt(replace(receipt, key=replace(self.key, recipient_id=9))))
         self.assertFalse(sent.matches_receipt(replace(receipt, key=replace(self.key, channel="sms"))))
         self.assertFalse(replace(sent, provider_reference=None).matches_receipt(receipt))
+
+    def test_verified_lookup_recovers_a_lost_send_response_without_a_reference(self):
+        self.provider.send.return_value = DeliveryResult(self.key, DeliveryStatus.UNKNOWN)
+        receipt = DeliveryResult(self.key, DeliveryStatus.DELIVERED, "provider-ref")
+        self.provider.lookup.return_value = VerifiedDeliveryLookup(receipt)
+
+        uncertain = self.provider.send(self.request)
+        outcome = uncertain.reconcile_lookup(self.provider.lookup(uncertain))
+
+        self.assertFalse(uncertain.matches_receipt(receipt))
+        self.assertEqual(outcome, receipt)
+        self.assertTrue(outcome.matches_receipt(receipt))
+        self.provider.send.assert_called_once_with(self.request)
+        self.provider.lookup.assert_called_once_with(uncertain)
+
+    def test_lookup_rejects_mismatched_keys_references_and_inconclusive_results(self):
+        uncertain = DeliveryResult(self.key, DeliveryStatus.UNKNOWN)
+        delivered = DeliveryResult(self.key, DeliveryStatus.DELIVERED, "provider-ref")
+        for outcome in (
+            replace(delivered, key=replace(self.key, event_id=43)),
+            replace(delivered, key=replace(self.key, recipient_id=9)),
+            replace(delivered, key=replace(self.key, channel="sms")),
+            replace(delivered, provider_reference=None),
+            replace(delivered, provider_reference=" "),
+            replace(delivered, status=DeliveryStatus.UNKNOWN),
+            replace(delivered, status=DeliveryStatus.RETRYABLE_FAILURE),
+        ):
+            with self.subTest(outcome=outcome):
+                self.assertIs(uncertain.reconcile_lookup(VerifiedDeliveryLookup(outcome)), uncertain)
+        known = replace(uncertain, provider_reference="other-ref")
+        self.assertIs(known.reconcile_lookup(VerifiedDeliveryLookup(delivered)), known)
+
+    def test_lookup_cannot_regress_a_confirmed_delivery(self):
+        delivered = DeliveryResult(self.key, DeliveryStatus.DELIVERED, "provider-ref")
+        earlier = replace(delivered, status=DeliveryStatus.ACCEPTED)
+        self.assertIs(delivered.reconcile_lookup(VerifiedDeliveryLookup(earlier)), delivered)
+        self.assertIs(delivered.reconcile_lookup(VerifiedDeliveryLookup(delivered)), delivered)
 
     def test_only_clear_temporary_rejection_can_retry_without_provider_deduplication(self):
         for status in DeliveryStatus:

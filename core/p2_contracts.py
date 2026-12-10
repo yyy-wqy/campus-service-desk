@@ -97,9 +97,34 @@ class DeliveryResult:
         """Check correlation after the adapter validates receipt authenticity."""
         return (
             self.key == receipt.key
-            and bool(self.provider_reference)
+            and bool(self.provider_reference and self.provider_reference.strip())
             and self.provider_reference == receipt.provider_reference
         )
+
+    def reconcile_lookup(self, lookup: "VerifiedDeliveryLookup | None") -> "DeliveryResult":
+        if lookup is None or self.status not in {DeliveryStatus.UNKNOWN, DeliveryStatus.ACCEPTED}:
+            return self
+
+        outcome = lookup.outcome
+        if outcome.key != self.key or not (outcome.provider_reference or "").strip():
+            return self
+
+        must_match_reference = self.status is DeliveryStatus.ACCEPTED or self.provider_reference is not None
+        if must_match_reference and not self.matches_receipt(outcome):
+            return self
+
+        if outcome.status in {
+            DeliveryStatus.ACCEPTED, DeliveryStatus.DELIVERED, DeliveryStatus.PERMANENT_FAILURE,
+        }:
+            return outcome
+        return self
+
+
+@dataclass(frozen=True)
+class VerifiedDeliveryLookup:
+    """Unambiguous outcome from the original provider account and logical key."""
+
+    outcome: DeliveryResult
 
 
 class NotificationProvider(Protocol):
@@ -107,8 +132,12 @@ class NotificationProvider(Protocol):
         """Use the same logical key on replay and distinguish acceptance from delivery."""
         ...
 
-    def lookup(self, delivery: DeliveryResult) -> DeliveryResult:
-        """Return UNKNOWN when the provider cannot establish a reliable outcome."""
+    def lookup(self, delivery: DeliveryResult) -> VerifiedDeliveryLookup | None:
+        """Verify the provider account and the original opaque idempotency key.
+
+        Return None for unsupported lookup, unverifiable results, or an ambiguous match.
+        Derive the outcome key from the validated match, never from a callback alone.
+        """
         ...
 
 
