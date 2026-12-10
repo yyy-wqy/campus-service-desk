@@ -54,7 +54,7 @@ class RegistrationTests(TestCase):
                 self.assertRedirects(response, reverse("accounts:login"))
                 user = User.objects.get(phone=phone)
                 self.assertEqual(user.role, role)
-                expected = "approved" if role == "student" else "pending"
+                expected = {"student": "approved", "teacher": "pending", "maintenance": "draft"}[role]
                 self.assertEqual(user.approval_status, expected)
                 self.assertEqual(user.real_name, "测试用户")
                 self.assertEqual(user.phone, phone)
@@ -65,7 +65,7 @@ class RegistrationTests(TestCase):
                 self.assertEqual(user.approval_reason, "")
                 self.assertNotIn(SESSION_KEY, self.client.session)
                 self.assertContains(response, "注册成功")
-                if role != "student":
+                if role == "teacher":
                     self.assertContains(response, "账号待审核")
 
     def test_forged_admin_and_invalid_roles_cannot_register(self):

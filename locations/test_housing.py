@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, close_old_connections
 from django.test import Client, TestCase, TransactionTestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
@@ -92,6 +93,99 @@ class HousingChangeTests(TestCase):
         # 首次填写 1 条 + 一次实际变更 1 条 = 2 条
         self.assertEqual(HousingChangeLog.objects.filter(student=self.student).count(), 2)
 
+    def test_student_room_change_is_visible_and_does_not_restart_building_cooldown(self):
+        change_own_building(self.student, self.dorm_a, room_number="A101")
+        moved = change_own_building(self.student, self.dorm_b)
+        self.assertEqual(moved.room_number, "")
+        last_self_change = moved.last_self_change_at
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        for room in ("201-A", "202-B"):
+            response = self.client.post(url, {"building": self.dorm_b.pk, "room_number": room})
+            self.assertRedirects(response, url)
+
+        moved.refresh_from_db()
+        log = HousingChangeLog.objects.latest("pk")
+        self.assertEqual(moved.room_number, "202-B")
+        self.assertEqual(moved.last_self_change_at, last_self_change)
+        self.assertEqual((log.from_room_number, log.to_room_number), ("201-A", "202-B"))
+        self.assertEqual(log.from_building_id, log.to_building_id)
+        self.assertContains(self.client.get(url), "202-B")
+        self.assertContains(self.client.get(reverse("accounts:profile")), "202-B")
+        with self.assertRaises(HousingChangeTooSoon):
+            change_own_building(self.student, self.dorm_c)
+
+    def test_move_with_unedited_form_prefill_does_not_copy_old_room(self):
+        change_own_building(self.student, self.dorm_a, room_number="A101")
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        page = self.client.get(url)
+        form = page.context["form"]
+        self.assertEqual(form["building"].value(), self.dorm_a.pk)
+        self.assertEqual(form["room_number"].value(), "A101")
+        response = self.client.post(url, {
+            "building": self.dorm_b.pk,
+            "room_number": form["room_number"].value(),
+            "room_number_entered": form["room_number_entered"].value() or "",
+        })
+
+        self.assertRedirects(response, url)
+        housing = StudentHousing.objects.get(student=self.student)
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_b.pk, ""))
+        log = HousingChangeLog.objects.filter(student=self.student).latest("pk")
+        self.assertEqual((log.from_building_id, log.from_room_number), (self.dorm_a.pk, "A101"))
+        self.assertEqual((log.to_building_id, log.to_room_number), (self.dorm_b.pk, ""))
+
+    def test_student_can_enter_the_same_room_number_again_after_switching_buildings(self):
+        change_own_building(self.student, self.dorm_a, room_number="101")
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        response = self.client.post(url, {
+            "building": self.dorm_b.pk, "room_number": "101", "room_number_entered": "true",
+        })
+
+        self.assertRedirects(response, url)
+        housing = StudentHousing.objects.get(student=self.student)
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_b.pk, "101"))
+        log = HousingChangeLog.objects.filter(student=self.student).latest("pk")
+        self.assertEqual((log.to_building_id, log.to_room_number), (self.dorm_b.pk, "101"))
+
+    def test_saving_restored_original_room_leaves_the_housing_and_audit_unchanged(self):
+        housing = change_own_building(self.student, self.dorm_a, room_number="A101")
+        updated_at = housing.updated_at
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        page = self.client.get(url)
+        self.assertContains(page, f'data-original-building="{self.dorm_a.pk}"')
+        self.assertContains(page, 'data-original-room="A101"')
+
+        response = self.client.post(url, {
+            "building": self.dorm_a.pk, "room_number": "A101", "room_number_entered": "",
+        })
+
+        self.assertRedirects(response, url)
+        housing.refresh_from_db()
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_a.pk, "A101"))
+        self.assertEqual(housing.updated_at, updated_at)
+        self.assertIsNone(housing.last_self_change_at)
+        self.assertEqual(HousingChangeLog.objects.filter(student=self.student).count(), 1)
+
+    def test_student_can_deliberately_clear_the_room_in_the_original_building(self):
+        housing = change_own_building(self.student, self.dorm_a, room_number="A101")
+        self.client.force_login(self.student)
+        url = reverse("locations:housing")
+        response = self.client.post(url, {
+            "building": self.dorm_a.pk, "room_number": "", "room_number_entered": "true",
+        })
+
+        self.assertRedirects(response, url)
+        housing.refresh_from_db()
+        self.assertEqual((housing.building_id, housing.room_number), (self.dorm_a.pk, ""))
+        self.assertIsNone(housing.last_self_change_at)
+        log = HousingChangeLog.objects.filter(student=self.student).latest("pk")
+        self.assertEqual((log.from_building_id, log.to_building_id), (self.dorm_a.pk, self.dorm_a.pk))
+        self.assertEqual((log.from_room_number, log.to_room_number), ("A101", ""))
+
     def test_change_does_not_touch_other_profile_fields(self):
         self.student.real_name = "张三"
         self.student.phone = "13900001111"
@@ -120,7 +214,7 @@ class HousingChangeTests(TestCase):
             change_own_building(self.student, self.dorm_b)
 
         with patch("locations.housing.timezone.now", return_value=start + timedelta(minutes=1)):
-            set_building_by_admin(self.student, self.dorm_c, admin)
+            set_building_by_admin(self.student, self.dorm_c, admin, reason="临时调宿")
 
         housing = StudentHousing.objects.get(student=self.student)
         self.assertEqual(housing.building, self.dorm_c)
@@ -137,6 +231,7 @@ class HousingChangeTests(TestCase):
         self.assertEqual(log.actor, admin)
         self.assertEqual(log.from_building_name, "2号宿舍楼")
         self.assertEqual(log.to_building_name, "3号宿舍楼")
+        self.assertEqual(log.reason, "临时调宿")
 
     def test_change_log_is_append_only(self):
         change_own_building(self.student, self.dorm_a)

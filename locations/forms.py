@@ -2,7 +2,7 @@ from django import forms
 
 from accounts.models import User
 
-from .models import Building, FaultCategory, PublicAreaOption
+from .models import Building, FaultCategory, PublicAreaOption, StudentHousing
 
 
 def _strip_name(value):
@@ -19,12 +19,41 @@ class HousingForm(forms.Form):
         empty_label="请选择宿舍楼",
         help_text="只能选择启用中的宿舍楼；每 30 天可自行更换 1 次。",
     )
+    room_number = forms.CharField(
+        label="宿舍号",
+        max_length=StudentHousing._meta.get_field("room_number").max_length,
+        required=False,
+        help_text="换楼时请核对并更新宿舍号。",
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = Building.objects.filter(
             building_type="dorm", is_active=True
         ).order_by("name")
+
+
+class StudentHousingForm(HousingForm):
+    room_number_entered = forms.BooleanField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, current=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.current = current
+        if current:
+            self.initial.update(building=current.building_id, room_number=current.room_number)
+        self.fields["room_number"].help_text = "换到其他楼栋后，请按新楼栋重新填写宿舍号。"
+
+    def clean(self):
+        cleaned = super().clean()
+        building = cleaned.get("building")
+        if (
+            self.current and building and building.pk != self.current.building_id
+            and cleaned.get("room_number") == self.current.room_number
+            and not cleaned.get("room_number_entered")
+        ):
+            # A cached or script-disabled form can still submit the old prefill.
+            cleaned["room_number"] = ""
+        return cleaned
 
 
 class BuildingForm(forms.ModelForm):
@@ -95,25 +124,19 @@ class PublicAreaOptionForm(forms.ModelForm):
         return data
 
 
-class AdminHousingForm(forms.Form):
-    """管理员代学生修改住宿楼栋（写入时由服务层记录操作人）。"""
-
+class AdminHousingForm(HousingForm):
     student = forms.ModelChoiceField(
         label="学生",
         queryset=None,
         empty_label="请选择学生",
     )
-    building = forms.ModelChoiceField(
-        label="住宿楼栋",
-        queryset=None,
-        empty_label="请选择宿舍楼",
-    )
+    reason = forms.CharField(label="修改原因", widget=forms.Textarea(attrs={"rows": 3}))
+    field_order = ("student", "building", "room_number", "reason")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["student"].queryset = User.objects.filter(
             role=User.Role.STUDENT
         ).order_by("username")
-        self.fields["building"].queryset = Building.objects.filter(
-            building_type="dorm", is_active=True
-        ).order_by("name")
+        self.fields["building"].help_text = "只能选择启用中的宿舍楼。"
+        self.fields["room_number"].help_text = "留空时保存为空，请核对当前住宿档案。"

@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST
@@ -14,10 +15,20 @@ from .material_services import (
 from .models import MaintenanceApplication as Application, MaintenanceMaterial, User
 
 
+@transaction.atomic
 def own_application(user):
     if user.role != User.Role.MAINTENANCE:
         raise PermissionDenied
-    return Application.objects.get_or_create(worker=user)[0]
+    initial_status = (
+        Application.Status.REJECTED if user.approval_status == User.ApprovalStatus.REJECTED
+        else Application.Status.DRAFT
+    )
+    application, created = Application.objects.get_or_create(
+        worker=user, defaults={"status": initial_status},
+    )
+    if created:
+        User.objects.filter(pk=user.pk).update(approval_status=application.status)
+    return application
 
 
 def render_own(request, form=None):

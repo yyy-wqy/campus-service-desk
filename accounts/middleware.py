@@ -40,14 +40,17 @@ class BusinessAccessMiddleware(MiddlewareMixin):
                 return redirect_to_login(request.get_full_path())
             return None
         if (match.namespace == "notifications" and user.role in User.Role.values
-                and user.approval_status in User.ApprovalStatus.values):
+                and user.has_valid_approval_status):
             return None
         if user.role == User.Role.MAINTENANCE and not user.can_handle_maintenance:
             if match.view_name in {
-                "accounts:profile", "accounts:recovery_email", "accounts:qualifications",
+                "accounts:qualifications",
                 "accounts:qualification_upload", "accounts:qualification_submit",
                 "accounts:material_retire", "accounts:material_download",
             }:
+                return None
+            if (user.approval_status != User.ApprovalStatus.NEEDS_MORE
+                    and match.view_name in {"accounts:profile", "accounts:recovery_email"}):
                 return None
             return render(request, "registration/access_denied.html", status=403)
         if user.role not in User.Role.values or user.approval_status != User.ApprovalStatus.APPROVED:

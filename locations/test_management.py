@@ -204,18 +204,22 @@ class AdminHousingPageTests(TestCase):
 
         response = client.post(
             reverse("locations:manage_housing"),
-            {"student": self.student.pk, "building": self.dorm_b.pk},
+            {"student": self.student.pk, "building": self.dorm_b.pk,
+             "room_number": "B-302", "reason": "  调整宿舍  "},
         )
 
         self.assertRedirects(response, reverse("locations:manage_housing"))
         housing = StudentHousing.objects.get(student=self.student)
         self.assertEqual(housing.building, self.dorm_b)
+        self.assertEqual(housing.room_number, "B-302")
 
         log = HousingChangeLog.objects.get(student=self.student)
         self.assertEqual(log.source, HousingChangeLog.Source.ADMIN)
         self.assertEqual(log.actor, self.admin_user)
         self.assertEqual(log.from_building_name, "管理A栋")
         self.assertEqual(log.to_building_name, "管理B栋")
+        self.assertEqual((log.from_room_number, log.to_room_number, log.reason), ("", "B-302", "调整宿舍"))
+        self.assertContains(client.get(reverse("locations:manage_housing")), "调整宿舍")
         # 管理员改动不启动学生冷却
         self.assertIsNone(housing.last_self_change_at)
 
@@ -226,13 +230,23 @@ class AdminHousingPageTests(TestCase):
 
         client.post(
             reverse("locations:manage_housing"),
-            {"student": newcomer.pk, "building": self.dorm_a.pk},
+            {"student": newcomer.pk, "building": self.dorm_a.pk, "reason": "首次分配"},
         )
 
         log = HousingChangeLog.objects.get(student=newcomer)
         self.assertIsNone(log.from_building)
         self.assertEqual(log.from_building_name, "")
         self.assertEqual(log.to_building_name, "管理A栋")
+
+    def test_admin_cannot_save_room_only_change_without_a_reason(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.post(reverse("locations:manage_housing"), {
+            "student": self.student.pk, "building": self.dorm_a.pk,
+            "room_number": "A-103", "reason": " ",
+        })
+        self.assertIn("reason", response.context["form"].errors)
+        self.assertEqual(StudentHousing.objects.get(student=self.student).room_number, "")
+        self.assertFalse(HousingChangeLog.objects.exists())
 
     def test_non_admin_cannot_open_or_submit_manage_housing(self):
         for user in (self.student, make_user("teacher00041", User.Role.TEACHER)):

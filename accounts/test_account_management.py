@@ -161,9 +161,19 @@ class LoginProtectionTests(TestCase):
             self.assertTrue(self.attempt(PASSWORD)[0])
 
     def test_http_locked_attempt_never_establishes_session(self):
-        for _ in range(5): self.client.post(reverse("accounts:login"), {"username": "protected", "password": "wrong"})
-        response = self.client.post(reverse("accounts:login"), {"username": "protected", "password": PASSWORD})
-        self.assertContains(response, "账号已锁定")
+        self.user.role = User.Role.ADMIN
+        self.user.is_staff = True
+        self.user.save(update_fields=["role", "is_staff"])
+        for view in ("accounts:login", "admin:login"):
+            with self.subTest(view=view):
+                url = reverse(view)
+                LoginProtection.objects.all().delete()
+                payload = {"username": self.user.username, "password": "wrong"}
+                for _ in range(4):
+                    self.assertContains(self.client.post(url, payload), "密码错误")
+                self.assertContains(self.client.post(url, payload), "账号已锁定", status_code=429)
+                response = self.client.post(url, {**payload, "password": PASSWORD})
+                self.assertContains(response, "账号已锁定", status_code=429)
         self.assertNotIn(SESSION_KEY, self.client.session)
 
     def test_fixed_window_restarts_at_first_attempt_expiry(self):
@@ -186,7 +196,7 @@ class LoginProtectionTests(TestCase):
                 response = self.client.post(url, {"username": f"missing-{index}", "password": "wrong"}, REMOTE_ADDR=address)
                 self.assertContains(response, "账号不存在")
             response = self.client.post(url, {"username": "another-missing", "password": "wrong"}, REMOTE_ADDR=address, HTTP_X_FORWARDED_FOR="192.0.2.2")
-            self.assertContains(response, "登录尝试过多")
+            self.assertContains(response, "登录尝试过多", status_code=429)
             response = self.client.post(url, {"username": "another-missing", "password": "wrong"}, REMOTE_ADDR="192.0.2.2")
             self.assertContains(response, "账号不存在")
             self.assertFalse(LoginProtection.objects.exists())
