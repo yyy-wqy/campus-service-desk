@@ -8,7 +8,8 @@
 {% if next_allowed_at %}
   <p class="field-help">每 30 天可自行更换 1 次住宿楼栋，下次可自助更换时间：{{ next_allowed_at|date:"Y-m-d H:i" }}</p>
 {% endif %}
-<form method="post" class="login-form" data-student-housing-form>
+<form method="post" class="login-form" data-student-housing-form
+      data-original-building="{{ housing.building_id }}" data-original-room="{{ housing.room_number }}">
 {% csrf_token %}
 {% include "registration/recovery_fields.html" %}
 <button class="button button-primary" type="submit">保存住宿信息</button>
