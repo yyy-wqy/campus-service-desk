@@ -13,6 +13,7 @@ from accounts.models import MaintenanceApplication
 from locations.models import (
     Building,
     FaultCategory,
+    MaintenanceDepartment,
     PublicAreaOption,
     StudentHousing,
 )
@@ -93,10 +94,13 @@ class TicketFixtureMixin:
             name="学生一舍",
             building_type="dorm",
         )
-        cls.category = FaultCategory.objects.create(name="水电设施")
+        cls.department = MaintenanceDepartment.objects.create(name="水电维修")
+        cls.department.members.add(cls.maintenance, cls.other_maintenance)
+        cls.category = FaultCategory.objects.create(name="水电设施", suggested_department=cls.department)
         cls.teacher_category = FaultCategory.objects.create(
             name="多媒体设备",
             is_teacher_only=True,
+            suggested_department=cls.department,
         )
         cls.corridor, _ = PublicAreaOption.objects.get_or_create(
             name="走廊",

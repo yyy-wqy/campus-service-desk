@@ -42,6 +42,7 @@
         <div>
           <span>楼栋（报修时名称）：{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
           <small>故障类别（报修时名称）：{{ ticket.category_name_snapshot }}</small>
+          {% if user.role == 'admin' %}<small>承办部门：{{ ticket.department_name_snapshot|default:"未确定" }}</small>{% endif %}
           <small>提交时间：{{ ticket.created_at|date:'Y-m-d H:i' }}</small>
           {% if ticket.confirmation_started_at %}
             <small>本轮待确认起点：{{ ticket.confirmation_started_at|date:'Y-m-d H:i' }}</small>
@@ -52,6 +53,7 @@
         </div>
         <div>
           <span class="ticket-status">{{ ticket.get_status_display }}</span>
+          {% if ticket.awaiting_assignment %}<span>待分派</span>{% endif %}
           {% if ticket.priority == 'urgent' %}
             <span class="ticket-priority-urgent">紧急任务</span>
           {% else %}

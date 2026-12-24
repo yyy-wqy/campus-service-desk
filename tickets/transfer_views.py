@@ -35,7 +35,7 @@ def transfer(request, pk):
             else:
                 form.add_error(None, exc)
         else:
-            messages.success(request, "工单已转派，原处理人已失去操作权限。")
+            messages.success(request, "承办安排已更新。")
             return redirect("tickets:detail", pk=pk)
     ticket = get_object_or_404(Ticket, pk=pk)
     context = ticket_detail_context(request.user, ticket)

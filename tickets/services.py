@@ -6,6 +6,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User
+from locations.models import MaintenanceDepartment
 from locations.scope import validate_repair_scope
 
 from .models import Ticket, TicketDailySequence, TicketHistory
@@ -275,7 +276,16 @@ def _current_manager(actor):
     return actor
 
 
-def _eligible_worker_for_update(worker):
+def _active_department_for_update(department):
+    current = MaintenanceDepartment.objects.select_for_update().filter(
+        pk=getattr(department, "pk", None), is_active=True,
+    ).first()
+    if current is None:
+        raise ValidationError({"department": "请选择启用的承办部门。"})
+    return current
+
+
+def _eligible_worker_for_update(worker, department):
     worker = (
         User.objects.select_for_update()
         .filter(pk=getattr(worker, "pk", None))
@@ -285,56 +295,70 @@ def _eligible_worker_for_update(worker):
         raise ValidationError(
             {"worker": "只能分派给账号和维修资质均已通过且仍启用的维修人员。"}
         )
+    if not department.members.filter(pk=worker.pk).exists():
+        raise ValidationError({"worker": "维修人员须是所选承办部门的成员。"})
     return worker
 
 
-def accept_and_assign_ticket(*, ticket, actor, worker):
-    """Atomically accept a pending ticket and perform its first assignment."""
+def assignment_metadata(worker):
+    return {
+        "assignee_id": worker.pk if worker else None,
+        "assignee_username": worker.username if worker else "",
+        "assignee_name": worker.real_name if worker else "",
+    }
+
+
+def department_metadata(ticket):
+    return {"department_id": ticket.department_id, "department_name": ticket.department_name_snapshot}
+
+
+def record_assignment(ticket, manager, old_status, description):
+    worker = ticket.current_assignee
+    TicketHistory.objects.create(
+        ticket=ticket, actor=manager, event_type=TicketHistory.EventType.ASSIGNED,
+        from_status=old_status, to_status=ticket.status,
+        description=f"{description}{worker.real_name or worker.username}（{worker.username}）。",
+        metadata={**assignment_metadata(worker), **department_metadata(ticket),
+                  "version": ticket.repair_version},
+    )
+
+
+def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=None):
+    """Accept into the department queue or accept and assign in one transaction."""
+    from .repair_services import RepairConflict, _check_version, require_repair_unfrozen
 
     def operation():
         with transaction.atomic():
             locked = lock_ticket_for_workflow(ticket.pk)
             manager = _current_manager(actor)
-            if locked.status != Ticket.Status.PENDING_ACCEPTANCE:
-                raise ValidationError(
-                    {"worker": "只有待受理工单可以受理并首次分派。"}
-                )
-            if locked.current_assignee_id is not None:
-                raise ValidationError(
-                    {"worker": "工单已经存在处理人，不能再次首次分派。"}
-                )
-            current_worker = _eligible_worker_for_update(worker)
+            require_repair_unfrozen(locked)
+            _check_version(locked, ticket.repair_version if version is None else version)
+            if locked.status != Ticket.Status.PENDING_ACCEPTANCE or locked.current_assignee_id is not None:
+                raise RepairConflict("只有无人处理的待受理工单可以受理。")
+            target = _active_department_for_update(department or locked.fault_category.suggested_department)
+            current_worker = _eligible_worker_for_update(worker, target) if worker is not None else None
             old_status = locked.status
             locked.status = Ticket.Status.PENDING_WORK
+            locked.department = target
+            locked.department_name_snapshot = target.name
             locked.current_assignee = current_worker
+            locked.repair_version += 1
             locked.full_clean()
-            locked.save(update_fields=("status", "current_assignee", "updated_at"))
+            locked.save(update_fields=("status", "department", "department_name_snapshot",
+                                       "current_assignee", "repair_version", "updated_at"))
             TicketHistory.objects.create(
                 ticket=locked,
                 event_type=TicketHistory.EventType.STATUS_CHANGED,
                 actor=manager,
                 from_status=old_status,
                 to_status=Ticket.Status.PENDING_WORK,
-                description="管理员受理工单并完成首次分派。",
-                metadata={"action": "accepted"},
+                description=(f"管理员受理工单，承办部门为{target.name}。"
+                             + ("已完成首次分派。" if current_worker else "已进入待分派队列。")),
+                metadata={"action": "accepted", **department_metadata(locked),
+                          "version": locked.repair_version},
             )
-            TicketHistory.objects.create(
-                ticket=locked,
-                event_type=TicketHistory.EventType.ASSIGNED,
-                actor=manager,
-                from_status=old_status,
-                to_status=Ticket.Status.PENDING_WORK,
-                description=(
-                    "首次分派给维修人员："
-                    f"{current_worker.real_name or current_worker.username}"
-                    f"（{current_worker.username}）。"
-                ),
-                metadata={
-                    "assignee_id": current_worker.pk,
-                    "assignee_username": current_worker.username,
-                    "assignee_name": current_worker.real_name,
-                },
-            )
+            if current_worker:
+                record_assignment(locked, manager, old_status, "首次分派给维修人员：")
             return locked
 
     return _run_ticket_operation(operation)

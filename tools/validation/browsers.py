@@ -111,6 +111,12 @@ def validate(root, base, executables):
                 admin.goto(review_url)
                 form(admin, 'form.login-form:not([action])', {"result": "approved"})
                 check("worker_approved", "已通过" in admin.inner_text("body"))
+                admin.goto(base + f"/locations/manage/departments/{fixture['department']}/edit/")
+                members = admin.locator('select[name="members"]')
+                selected = members.evaluate("select => Array.from(select.selectedOptions, option => option.value)")
+                new_member = members.locator("option").filter(has_text=worker_name).get_attribute("value")
+                members.select_option([*selected, new_member])
+                form(admin, "form.login-form", {})
 
                 def create_ticket():
                     student.goto(base + "/tickets/create/")

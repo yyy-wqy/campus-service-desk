@@ -33,9 +33,11 @@ def main():
     # Decoys differ in one condition each; dropping either condition must change
     # both the total and the page contents, even though the request returns 200.
     alternate_building = Building.objects.create(name="筛选排除楼", building_type="teach")
-    alternate_category = FaultCategory.objects.create(name="筛选排除类别")
     original_building = Building.objects.get(pk=fixture["building"])
     original_category = FaultCategory.objects.get(pk=fixture["category"])
+    alternate_category = FaultCategory.objects.create(
+        name="筛选排除类别", suggested_department=original_category.suggested_department,
+    )
     admin_user = User.objects.get(username="validation-15")
     for i in range(25):
         for building, category in ((alternate_building, original_category), (original_building, alternate_category)):

@@ -13,7 +13,7 @@ from django.conf import settings
 from django.core.management import call_command
 from accounts.models import MaintenanceApplication, MaintenanceMaterial, User
 from core.private_files import private_directory
-from locations.models import Building, FaultCategory
+from locations.models import Building, FaultCategory, MaintenanceDepartment
 from tickets.services import accept_and_assign_ticket, create_ticket
 
 
@@ -44,7 +44,9 @@ def prepare():
                     content_type="image/png", size=path.stat().st_size,
                     sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     building = Building.objects.create(name="验收教学楼", building_type="teach")
-    category = FaultCategory.objects.create(name="验收灯具")
+    department = MaintenanceDepartment.objects.create(name="验收维修部门")
+    department.members.add(*users[10:15])
+    category = FaultCategory.objects.create(name="验收灯具", suggested_department=department)
     tickets = []
     for index in range(200):
         ticket = create_ticket(reporter=users[index % 10], building=building, fault_category=category,
@@ -52,7 +54,8 @@ def prepare():
         ticket = accept_and_assign_ticket(ticket=ticket, actor=users[15], worker=users[10 + index % 5])
         tickets.append({"id": ticket.pk, "student": index % 10, "worker": 10 + index % 5})
     payload = {"password": password, "users": [{"username": u.username, "role": u.role, "id": u.pk} for u in users],
-               "tickets": tickets, "building": building.pk, "category": category.pk}
+               "tickets": tickets, "building": building.pk, "category": category.pk,
+               "department": department.pk}
     (root / "fixture.json").write_text(json.dumps(payload), encoding="utf-8")
     print(json.dumps({"root": str(root), "users": len(users), "tickets": len(tickets)}, ensure_ascii=False))
 

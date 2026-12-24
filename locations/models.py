@@ -77,12 +77,33 @@ class Building(models.Model):
         verbose_name_plural = "校园楼栋"
 
 
+class MaintenanceDepartment(models.Model):
+    name = models.CharField("维修部门名称", max_length=100, unique=True)
+    is_active = models.BooleanField("启用", default=True)
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, verbose_name="维修人员", related_name="maintenance_departments",
+        limit_choices_to={"role": "maintenance"}, blank=True,
+    )
+
+    class Meta:
+        ordering = ("name", "pk")
+        verbose_name = "维修部门"
+        verbose_name_plural = "维修部门"
+
+    def __str__(self):
+        return self.name
+
+
 # 故障分类模型（普通设施 / 教师专用设备）
 class FaultCategory(models.Model):
     name = models.CharField(max_length=100, verbose_name="分类名称")
     is_teacher_only = models.BooleanField(default=False, verbose_name="仅教师可报修")
     is_active = models.BooleanField(default=True, verbose_name="是否启用")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
+    suggested_department = models.ForeignKey(
+        MaintenanceDepartment, on_delete=models.PROTECT, related_name="suggested_categories",
+        verbose_name="建议承办部门", blank=True, null=True,
+    )
 
     def __str__(self):
         return self.name
