@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}邮件通知设置｜校园智办{% endblock %}
+{% block content %}
+  <section class="page-heading">
+    <h1>邮件通知设置</h1>
+    <p>站内通知始终保留。普通业务邮件可按此开关停用，注册验证和密码找回邮件独立发送。</p>
+  </section>
+  <section class="surface-card">
+    <p>当前系统业务邮件通道：{% if email_channel_enabled %}已启用{% else %}未启用（仅记录待投递通知，不实际发信）{% endif %}</p>
+    <form method="post" class="login-form">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button class="button button-primary" type="submit">保存设置</button>
+    </form>
+    <p><a href="{% url 'notifications:list' %}">返回通知中心</a></p>
+  </section>
+{% endblock %}

@@ -5,7 +5,7 @@ from django.db import DatabaseError, transaction
 
 from accounts.models import User
 from accounts.database_retry import retry_sqlite_lock
-from .models import Notification, NotificationEvent
+from .models import Notification, NotificationDelivery, NotificationEvent
 
 
 @retry_sqlite_lock
@@ -25,9 +25,22 @@ def deliver(*, event_key, kind, recipient_ids, actor_id=None, ticket_id=None, ac
         )
         if created:
             recipients = User.objects.filter(pk__in=set(recipient_ids) - {None, actor_id}, is_active=True)
+            recipient_ids_created = list(recipients.values_list("pk", flat=True))
             Notification.objects.bulk_create([
                 Notification(event=event, recipient_id=pk)
-                for pk in recipients.values_list("pk", flat=True)
+                for pk in recipient_ids_created
+            ])
+            # External delivery intents share this business transaction. A
+            # rollback removes both the in-site notification and any email
+            # intent; committed intents are later claimed by the delivery task
+            # outside the ticket write transaction.
+            NotificationDelivery.objects.bulk_create([
+                NotificationDelivery(
+                    event=event,
+                    recipient_id=pk,
+                    channel=NotificationDelivery.Channel.EMAIL,
+                )
+                for pk in recipient_ids_created
             ])
         return event
     except DatabaseError:
