@@ -1,61 +1,13 @@
-"""Provider-neutral boundaries for the P2 external integration tasks.
+"""Provider-neutral boundaries for the P2 business email delivery.
 
 Adapters validate provider responses and map them to these values. This module
 does not configure providers, make requests, or grant application permissions.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 from enum import Enum
 from typing import Protocol
-
-
-class VerificationStatus(Enum):
-    VERIFIED = "verified"
-    MISMATCH = "mismatch"
-    NOT_FOUND = "not_found"
-    TEMPORARY_FAILURE = "temporary_failure"
-    UNAVAILABLE = "unavailable"
-
-
-@dataclass(frozen=True)
-class MaterialVersion:
-    material_id: int
-    version: int
-
-
-@dataclass(frozen=True)
-class CertificateQuery:
-    material: MaterialVersion
-    certificate_number: str = field(repr=False)
-    holder: str = field(repr=False)
-    category: str
-    issuer: str
-    issued_on: date
-    expires_on: date | None
-    permanent: bool
-
-
-@dataclass(frozen=True)
-class CertificateResult:
-    material: MaterialVersion
-    status: VerificationStatus
-    source: str
-    reference: str | None = field(repr=False)
-    checked_at: datetime
-
-    def is_verified_for(self, current_material: MaterialVersion) -> bool:
-        return (
-            self.material == current_material
-            and self.status is VerificationStatus.VERIFIED
-            and bool(self.source.strip() and self.reference and self.reference.strip())
-        )
-
-
-class CertificateProvider(Protocol):
-    def verify(self, query: CertificateQuery) -> CertificateResult:
-        """Return the normalized outcome without making an approval decision."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -109,7 +61,7 @@ class DeliveryResult:
         if outcome.key != self.key or not (outcome.provider_reference or "").strip():
             return self
 
-        must_match_reference = self.status is DeliveryStatus.ACCEPTED or self.provider_reference is not None
+        must_match_reference = bool((self.provider_reference or "").strip())
         if must_match_reference and not self.matches_receipt(outcome):
             return self
 
@@ -138,27 +90,4 @@ class NotificationProvider(Protocol):
         Return None for unsupported lookup, unverifiable results, or an ambiguous match.
         Derive the outcome key from the validated match, never from a callback alone.
         """
-        ...
-
-
-@dataclass(frozen=True)
-class IdentityCallback:
-    response: str = field(repr=False)
-    browser_session: str = field(repr=False)
-
-
-@dataclass(frozen=True)
-class VerifiedIdentity:
-    issuer: str
-    subject: str = field(repr=False)
-
-    def binding_key(self, expected_issuer: str) -> tuple[str, str]:
-        if not expected_issuer.strip() or self.issuer != expected_issuer or not self.subject.strip():
-            raise ValueError("Identity issuer or subject is invalid")
-        return self.issuer, self.subject
-
-
-class IdentityProvider(Protocol):
-    def verify_callback(self, callback: IdentityCallback) -> VerifiedIdentity | None:
-        """Validate the protocol and reject expired, unbound or replayed callbacks."""
         ...
