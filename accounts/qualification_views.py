@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Prefetch
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST
@@ -9,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .database_retry import retry_sqlite_lock
 from .material_forms import MaterialForm, MaintenanceReviewForm
 from .material_services import (
-    deactivate_worker, private_storage, require_admin, retire_material,
+    deactivate_worker, private_storage, require_admin, require_reviewer, revoke_material, retire_material,
     review_application, submit_application, upload_material,
 )
 from .models import MaintenanceApplication as Application, MaintenanceMaterial, User
@@ -31,12 +32,19 @@ def own_application(user):
     return application
 
 
+def review_history(app):
+    historical_materials = MaintenanceMaterial.objects.select_related("revocation__reviewer")
+    return app.reviews.select_related("reviewer").prefetch_related(
+        Prefetch("materials", queryset=historical_materials),
+    ).order_by("-id")
+
+
 def render_own(request, form=None):
     app = own_application(request.user)
     return render(request, "accounts/qualifications.html", {
         "application": app, "form": form or MaterialForm(),
-        "materials": app.materials.filter(active=True),
-        "history": app.reviews.select_related("reviewer").prefetch_related("materials").order_by("-id"),
+        "materials": app.materials.filter(active=True).select_related("revocation__reviewer"),
+        "history": review_history(app),
         "editable": app.status in {"draft", "needs_more"},
     })
 
@@ -96,9 +104,14 @@ def retire(request, material_id):
 @login_required
 @require_http_methods(["GET"])
 def download(request, material_id):
-    material = get_object_or_404(MaintenanceMaterial.objects.select_related("application"), pk=material_id)
-    if material.application.worker_id != request.user.pk:
-        require_admin(request.user)
+    material = get_object_or_404(MaintenanceMaterial.objects.select_related("application__worker"), pk=material_id)
+    worker = material.application.worker
+    if worker.role != User.Role.MAINTENANCE:
+        raise PermissionDenied
+    if worker.pk != request.user.pk:
+        require_reviewer(request.user)
+    elif not worker.is_active:
+        raise PermissionDenied
     storage = private_storage()
     if material.disposed_at or not storage.exists(material.storage_name):
         raise Http404
@@ -113,15 +126,19 @@ def download(request, material_id):
 @require_http_methods(["GET", "POST"])
 @retry_sqlite_lock
 def review(request, application_id=None):
-    require_admin(request.user)
-    app = get_object_or_404(Application.objects.select_related("worker"), pk=application_id) if application_id else None
+    require_reviewer(request.user)
+    applications = Application.objects.select_related("worker").filter(worker__role=User.Role.MAINTENANCE)
+    app = get_object_or_404(applications, pk=application_id) if application_id else None
     form = MaintenanceReviewForm(
         request.POST if request.method == "POST" else None,
         initial={"version": app.version} if app else None,
     )
     if request.method == "POST" and app and form.is_valid():
         try:
-            review_application(app.pk, request.user, **form.cleaned_data)
+            review_application(
+                app.pk, request.user, **form.cleaned_data,
+                reopen=request.POST.get("action") == "reopen",
+            )
         except ValidationError as error:
             form.add_error(None, error)
         else:
@@ -129,12 +146,31 @@ def review(request, application_id=None):
             return redirect("accounts:maintenance_review", application_id=app.pk)
     return render(request, "accounts/maintenance_review.html", {
         "application": app, "form": form,
-        "applications": Application.objects.select_related("worker").order_by("id"),
-        "materials": app.materials.filter(active=True) if app else [],
-        "history": app.reviews.select_related("reviewer").prefetch_related("materials").order_by("-id") if app else [],
+        "applications": applications.order_by("id") if app is None else [],
+        "can_reopen": app and app.worker.is_active and app.status in {Application.Status.APPROVED, Application.Status.REJECTED},
+        "materials": app.materials.filter(active=True).select_related("revocation__reviewer") if app else [],
+        "history": review_history(app) if app else [],
         "deactivations": app.worker.deactivation_events.select_related("actor").order_by("-created_at") if app else [],
         "disposals": app.worker.materialdisposal_set.select_related("actor").prefetch_related("materials").order_by("-created_at") if app else [],
     })
+
+
+@login_required
+@require_POST
+@retry_sqlite_lock
+def revoke(request, application_id, material_id):
+    require_reviewer(request.user)
+    app = get_object_or_404(Application, pk=application_id)
+    try:
+        version = int(request.POST.get("version", ""))
+        revoke_material(app.pk, material_id, request.user, version, request.POST.get("reason", ""))
+    except ValueError:
+        messages.error(request, "缺少有效审核版本。")
+    except ValidationError as error:
+        messages.error(request, "；".join(error.messages))
+    else:
+        messages.success(request, "已记录失效原因。")
+    return redirect("accounts:maintenance_review", application_id=app.pk)
 
 
 @login_required

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import SESSION_KEY
+from django.contrib.auth.models import Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -107,6 +108,7 @@ class PrivateMaterialSetup:
         self.worker = User.objects.create_user(username="maint_test", password=PASSWORD, role="maintenance", real_name="维修员", approval_status="draft")
         self.app = Application.objects.create(worker=self.worker)
         self.admin = User.objects.create_user(username="reviewer", role="admin", approval_status="approved")
+        self.admin.user_permissions.add(Permission.objects.get(codename="review_maintenance_material"))
         self.other = User.objects.create_user(username="other", role="maintenance", approval_status="draft")
         self.other_app = Application.objects.create(worker=self.other)
         self.student = User.objects.create_user(username="student", role="student", approval_status="approved")
@@ -280,6 +282,7 @@ class MaintenanceWorkflowTests(PrivateMaterialSetup, TestCase):
             role="admin",
             approval_status="approved",
         )
+        second_admin.user_permissions.add(Permission.objects.get(codename="review_maintenance_material"))
         review_url = reverse("accounts:maintenance_review", args=[self.app.pk])
         self.client.force_login(self.admin)
         stale_page = self.client.get(review_url)
@@ -576,4 +579,5 @@ class QualificationMigrationTests(TransactionTestCase):
             self.assertFalse(User.objects.get(username="approved_and_disabled").is_active)
             self.assertEqual(User.objects.get(username="legacy_student").approval_status, "pending")
         finally:
-            MigrationExecutor(connection).migrate([after])
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())

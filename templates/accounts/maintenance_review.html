@@ -5,8 +5,14 @@
 <h1>维修资质审核</h1>
 {% if application %}
 <p>{{ application.worker.username }} · {{ application.worker.real_name }} · 单位编号：{{ application.worker.organization_number|default:'未填写' }} · {{ application.get_status_display }} · {% if application.worker.is_active %}启用{% else %}已停用{% endif %}</p>
+<p>所属维修部门：{% for dept in application.worker.maintenance_departments.all %}{{ dept.name }}{% if not dept.is_active %}（已停用）{% endif %}{% if not forloop.last %}、{% endif %}{% empty %}尚未绑定{% endfor %}</p>
 {% include "accounts/material_list.html" %}
 {% if application.status == 'pending' and application.worker.is_active %}<form class="login-form" method="post">{% csrf_token %}{% include "registration/recovery_fields.html" %}<button type="submit" class="button button-primary">提交审核决定</button></form>{% endif %}
+{% if can_reopen %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="version" value="{{ application.version }}"><input type="hidden" name="action" value="reopen"><input type="hidden" name="result" value="needs_more">
+<label>退回整份申请的原因 <input name="reason" required></label><button type="submit" class="button button-secondary">退回补录并暂停维修资格</button>
+{{ form.errors }}</form>{% endif %}
 {% include "accounts/material_history.html" %}
 <h2>正式停用与保留记录</h2><p>停用后材料至少保留180天；审核拒绝和临时登录限制不视为正式停用。</p>
 {% if application.worker.is_active %}<form class="login-form" method="post" action="{% url 'accounts:maintenance_deactivate' application.worker_id %}">{% csrf_token %}<div class="field-group"><label for="deactivation-reason">停用原因</label><div class="field-control"><input id="deactivation-reason" name="reason" required></div></div><button type="submit" class="button button-secondary">正式停用</button></form>{% endif %}

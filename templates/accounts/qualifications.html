@@ -4,6 +4,7 @@
 <div class="qualification-page">
 <h1>维修资质申请</h1><p>登录账号：{{ user.username }} · 状态：{{ application.get_status_display }}</p>
 <p>工作关系证明、专业资质证明每类1至3份，单文件最多5MB；支持PDF/JPG/JPEG/PNG。证书真伪由人工审核。</p>
+<p>所属维修部门：{% for dept in application.worker.maintenance_departments.all %}{{ dept.name }}{% if not dept.is_active %}（已停用）{% endif %}{% if not forloop.last %}、{% endif %}{% empty %}尚未绑定{% endfor %}</p>
 {% include "accounts/material_list.html" %}
 {% if editable %}
 <h2>添加证明材料</h2><form class="login-form" method="post" enctype="multipart/form-data" action="{% url 'accounts:qualification_upload' %}">{% csrf_token %}{% include "registration/recovery_fields.html" %}<button type="submit" class="button button-primary">上传材料</button></form>

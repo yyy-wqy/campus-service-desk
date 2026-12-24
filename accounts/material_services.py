@@ -10,7 +10,8 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .models import MaintenanceApplication as Application, MaintenanceDeactivation, MaintenanceMaterial, MaintenanceReview, MaterialDisposal, User
+from .models import MaintenanceApplication as Application
+from .models import MaintenanceDeactivation, MaintenanceMaterial, MaintenanceReview, MaterialDisposal, MaterialRevocation, User
 
 
 def private_storage():
@@ -20,6 +21,29 @@ def private_storage():
 def require_admin(actor):
     if not actor.is_authenticated or not actor.is_active or actor.role != User.Role.ADMIN or actor.approval_status != User.ApprovalStatus.APPROVED:
         raise PermissionDenied
+
+
+def require_reviewer(actor):
+    require_admin(actor)
+    if not actor.has_perm("accounts.review_maintenance_material"):
+        raise PermissionDenied
+
+
+@transaction.atomic
+def revoke_material(application_id, material_id, actor, version, reason):
+    require_reviewer(actor)
+    app = lock_application(application_id)
+    if app.version != version or app.status != Application.Status.APPROVED:
+        raise ValidationError("申请状态已变化，请刷新后操作。")
+    material = app.materials.filter(
+        pk=material_id, active=True, disposed_at__isnull=True,
+        category=MaintenanceMaterial.Category.QUALIFICATION,
+        maintenancereview__application=app, maintenancereview__version=version,
+        maintenancereview__result=Application.Status.APPROVED,
+    ).first()
+    if not material or hasattr(material, "revocation") or not reason.strip():
+        raise ValidationError("请选择本轮已通过的资质并填写失效原因。")
+    return MaterialRevocation.objects.create(material=material, reviewer=actor, version=version, reason=reason.strip())
 
 
 def lock_application(application_id):
@@ -69,6 +93,8 @@ def require_complete(app):
         for material in materials:
             if not private_storage().exists(material.storage_name):
                 raise ValidationError("附件缺失，请联系管理员处理。")
+            if hasattr(material, "revocation"):
+                raise ValidationError("请移出已失效的材料并上传替代材料。")
             if category == "qualification" and (not material.name or not material.direction):
                 raise ValidationError("专业资质名称、方向和附件必填。")
 
@@ -93,12 +119,17 @@ def retire_material(material, worker):
 
 
 @transaction.atomic
-def review_application(application_id, actor, result, reason, version):
-    require_admin(actor)
+def review_application(application_id, actor, result, reason, version, *, reopen=False):
+    require_reviewer(actor)
     app = lock_application(application_id)
     if app.version != version:
         raise ValidationError("申请材料已更新，请刷新页面并重新核验。")
-    if app.status != Application.Status.PENDING or not app.worker.is_active:
+    if not app.worker.is_active or app.worker.role != User.Role.MAINTENANCE:
+        raise ValidationError("仅可审核启用的维修账号。")
+    if reopen:
+        if app.status not in {Application.Status.APPROVED, Application.Status.REJECTED} or result != Application.Status.NEEDS_MORE:
+            raise ValidationError("仅可退回已通过或已拒绝的申请补充材料。")
+    elif app.status != Application.Status.PENDING:
         raise ValidationError("仅可审核启用账号的待审核申请。")
     if result not in {Application.Status.APPROVED, Application.Status.NEEDS_MORE, Application.Status.REJECTED}:
         raise ValidationError("无效审核结果。")
