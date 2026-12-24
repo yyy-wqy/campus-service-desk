@@ -6,6 +6,25 @@
 <p><a class="button button-secondary button-small" href="{% url 'locations:manage_housing' %}">修改学生住宿信息</a></p>
 
 <section class="manage-section">
+  <h2>维修部门</h2>
+  <p><a class="button button-primary button-small" href="{% url 'locations:department_create' %}">新增维修部门</a></p>
+  <table class="data-table">
+    <thead><tr><th>名称</th><th>成员数</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for item in departments %}
+      <tr>
+        <td>{{ item.name }}</td><td>{{ item.member_count }}</td>
+        <td>{% if item.is_active %}启用{% else %}已停用{% endif %}</td>
+        <td><a class="text-link" href="{% url 'locations:department_edit' item.pk %}">编辑部门和成员</a></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4">暂无维修部门。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="manage-section">
   <h2>楼栋</h2>
   <p><a class="button button-primary button-small" href="{% url 'locations:building_create' %}">新增楼栋</a></p>
   <table class="data-table">
@@ -35,12 +54,13 @@
   <h2>故障类别</h2>
   <p><a class="button button-primary button-small" href="{% url 'locations:category_create' %}">新增类别</a></p>
   <table class="data-table">
-    <thead><tr><th>名称</th><th>是否教师专用</th><th>状态</th><th>操作</th></tr></thead>
+    <thead><tr><th>名称</th><th>是否教师专用</th><th>建议承办部门</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>
       {% for item in categories %}
         <tr>
           <td>{{ item.name }}</td>
           <td>{% if item.is_teacher_only %}教师专用设备{% else %}普通设施{% endif %}</td>
+          <td>{{ item.suggested_department|default:"未设置" }}</td>
           <td>{% if item.is_active %}启用{% else %}已停用{% endif %}</td>
           <td class="table-actions">
             <a class="text-link" href="{% url 'locations:category_edit' item.pk %}">编辑</a>
@@ -51,7 +71,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="4">暂无故障类别，请先新增。</td></tr>
+        <tr><td colspan="5">暂无故障类别，请先新增。</td></tr>
       {% endfor %}
     </tbody>
   </table>

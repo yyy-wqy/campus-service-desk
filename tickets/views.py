@@ -18,19 +18,20 @@ from .note_forms import TicketNoteForm
 from .note_services import can_add_ticket_note
 from .permissions import can_confirm_ticket, can_create_ticket, can_manage_ticket, visible_tickets
 from .query_dates import filter_creation_dates
-from .query_forms import AdminTicketQueryForm, TicketQueryForm
+from .query_forms import AdminTicketQueryForm, TicketQueryForm, filter_ticket_department
 from .photo_forms import PhotoUploadForm
 from .photo_services import can_upload_photos
 from .repair_ui import repair_context
 from .transfer_forms import TicketTransferForm
-from .transfer_services import can_transfer_ticket
+from .transfer_services import assign_queued_ticket, can_transfer_ticket
 from .services import (
     accept_and_assign_ticket,
     reject_ticket,
     set_ticket_priority,
 )
 from .workflow_forms import (
-    TicketAssignmentForm,
+    DepartmentAssignmentForm,
+    QueueAssignmentForm,
     TicketPriorityForm,
     TicketRejectForm,
 )
@@ -62,14 +63,15 @@ def ticket_create(request):
 @require_http_methods(["GET"])
 def ticket_list(request):
     is_manager = can_manage_ticket(request.user)
-    if not is_manager and "overdue_confirmation" in request.GET:
-        raise PermissionDenied("仅管理员可以筛选超时未确认工单。")
+    if not is_manager and {"overdue_confirmation", "department", "awaiting_assignment"} & request.GET.keys():
+        raise PermissionDenied("仅管理员可以使用这些管理筛选项。")
     visible = visible_tickets(request.user)
     tickets = visible.select_related(
         "reporter",
         "current_assignee",
         "building",
         "fault_category",
+        "department",
     )
     if request.user.role == "maintenance":
         assignment = TicketHistory.objects.filter(
@@ -112,6 +114,10 @@ def ticket_list(request):
             tickets = tickets.filter(building_name_snapshot=data["building"])
         if data["category"]:
             tickets = tickets.filter(category_name_snapshot=data["category"])
+        if is_manager:
+            tickets = filter_ticket_department(tickets, data["department"])
+            if data["awaiting_assignment"]:
+                tickets = tickets.filter(status=Ticket.Status.PENDING_WORK, current_assignee__isnull=True)
 
         params = request.GET.copy()
         params.pop("page", None)
@@ -144,6 +150,7 @@ def ticket_detail(request, pk):
             "current_assignee",
             "building",
             "fault_category",
+            "department",
         ),
         pk=pk,
     )
@@ -178,7 +185,8 @@ def ticket_detail_context(
                     initial={"priority": ticket.priority}
                 ),
                 "reject_form": TicketRejectForm(),
-                "assignment_form": TicketAssignmentForm(),
+                "assignment_form": DepartmentAssignmentForm(ticket=ticket),
+                "queue_form": QueueAssignmentForm(ticket=ticket, auto_id="queue_%s"),
             }
         )
     context.update(
@@ -224,7 +232,7 @@ def ticket_accept(request, pk):
     ticket, denied = _admin_ticket_or_forbidden(request, pk)
     if denied:
         return denied
-    form = TicketAssignmentForm(request.POST)
+    form = DepartmentAssignmentForm(request.POST, ticket=ticket)
     if not form.is_valid():
         messages.error(request, _form_error_text(form))
     else:
@@ -232,12 +240,32 @@ def ticket_accept(request, pk):
             accept_and_assign_ticket(
                 ticket=ticket,
                 actor=request.user,
-                worker=form.cleaned_data["worker"],
+                **form.cleaned_data,
             )
         except ValidationError as exc:
             messages.error(request, _validation_error_text(exc))
         else:
-            messages.success(request, "工单已受理并完成首次分派。")
+            messages.success(request, "工单已受理并完成首次分派。" if form.cleaned_data["worker"]
+                             else "工单已受理，已进入待分派队列。")
+    return redirect("tickets:detail", pk=pk)
+
+
+@login_required
+@require_POST
+def ticket_assign_queued(request, pk):
+    ticket, denied = _admin_ticket_or_forbidden(request, pk)
+    if denied:
+        return denied
+    form = QueueAssignmentForm(request.POST, ticket=ticket)
+    if not form.is_valid():
+        messages.error(request, _form_error_text(form))
+    else:
+        try:
+            assign_queued_ticket(ticket_id=pk, actor=request.user, **form.cleaned_data)
+        except ValidationError as exc:
+            messages.error(request, _validation_error_text(exc))
+        else:
+            messages.success(request, "工单已从队列分派。")
     return redirect("tickets:detail", pk=pk)
 
 

@@ -1,7 +1,8 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import OperationalError, transaction
+from django.db import IntegrityError, OperationalError, transaction
+from django.db.models import Count
 from .db_errors import LOCK_CONFLICT_MESSAGE, is_sqlite_lock_error
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,6 +14,7 @@ from .forms import (
     AdminHousingForm,
     BuildingForm,
     FaultCategoryForm,
+    MaintenanceDepartmentForm,
     PublicAreaOptionForm,
     StudentHousingForm,
 )
@@ -28,6 +30,7 @@ from .models import (
     BuildingTypeChangeConflict,
     FaultCategory,
     HousingChangeLog,
+    MaintenanceDepartment,
     PublicAreaOption,
     StudentHousing,
 )
@@ -94,7 +97,8 @@ def manage(request):
         "locations/manage.html",
         {
             "buildings": Building.objects.order_by("building_type", "name"),
-            "categories": FaultCategory.objects.order_by("name"),
+            "categories": FaultCategory.objects.select_related("suggested_department").order_by("name"),
+            "departments": MaintenanceDepartment.objects.annotate(member_count=Count("members")),
             "public_areas": PublicAreaOption.objects.order_by("sort_order", "name"),
         },
     )
@@ -145,6 +149,8 @@ def _save_form(request, form, template, instance, success_message, label):
         except BuildingTypeChangeConflict as exc:
             # 并发兜底：校验通过后学生刚好建立了住宿档案。
             form.add_error("building_type", exc.messages[0])
+        except IntegrityError:
+            form.add_error(None, "资料已被其他操作修改，请刷新后重试。")
         except OperationalError as exc:
             if not is_sqlite_lock_error(exc):
                 raise
@@ -188,6 +194,20 @@ def category_form(request, pk=None):
         instance,
         "故障类别已保存。",
         "编辑故障类别" if instance else "新增故障类别",
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def department_form(request, pk=None):
+    _require_admin(request)
+    instance = get_object_or_404(MaintenanceDepartment, pk=pk) if pk else None
+    form = MaintenanceDepartmentForm(
+        request.POST if request.method == "POST" else None, instance=instance,
+    )
+    return _save_form(
+        request, form, "locations/form_page.html", instance, "维修部门已保存。",
+        "编辑维修部门" if instance else "新增维修部门",
     )
 
 

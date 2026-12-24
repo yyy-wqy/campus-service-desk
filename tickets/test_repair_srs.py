@@ -2,6 +2,8 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
+from locations.models import MaintenanceDepartment
+
 from . import test_query_history as fixtures
 from .models import RepairConfirmation, RepairResult, Ticket
 from .permissions import can_transition_ticket
@@ -24,6 +26,8 @@ class RepairSpecificationTests(TestCase):
         )
 
     def test_task_list_shows_assignment_time_priority_and_status_filter(self):
+        department = MaintenanceDepartment.objects.create(name="验收维修部门")
+        department.members.add(self.users["worker_a"])
         ticket = create_ticket(
             reporter=self.users["student_a"], building=self.first.building,
             fault_category=self.first.fault_category, title="SRS紧急任务",
@@ -35,7 +39,7 @@ class RepairSpecificationTests(TestCase):
         )
         ticket = accept_and_assign_ticket(
             ticket=ticket, actor=self.users["manager"],
-            worker=self.users["worker_a"],
+            worker=self.users["worker_a"], department=department,
         )
         assigned = ticket.history.get(event_type="assigned")
         self.client.force_login(self.users["worker_a"])

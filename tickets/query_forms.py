@@ -1,7 +1,28 @@
 from django import forms
 
+from locations.models import MaintenanceDepartment
+
 from .models import Ticket
 from .query_dates import CreationDateRangeForm
+
+
+class DepartmentFilterField(forms.ChoiceField):
+    def __init__(self, **kwargs):
+        super().__init__(label="承办部门", required=False, **kwargs)
+        self.choices = self.department_choices
+
+    @staticmethod
+    def department_choices():
+        yield "", "全部部门"
+        yield "unassigned", "未确定部门"
+        for department in MaintenanceDepartment.objects.all():
+            yield str(department.pk), department.name if department.is_active else f"{department.name}（已停用）"
+
+
+def filter_ticket_department(tickets, department):
+    if department == "unassigned":
+        return tickets.filter(department__isnull=True)
+    return tickets.filter(department_id=department) if department else tickets
 
 
 class TicketQueryForm(CreationDateRangeForm):
@@ -52,3 +73,5 @@ class TicketQueryForm(CreationDateRangeForm):
 
 class AdminTicketQueryForm(TicketQueryForm):
     overdue_confirmation = forms.BooleanField(label="仅看超过48小时未确认的工单", required=False)
+    department = DepartmentFilterField()
+    awaiting_assignment = forms.BooleanField(label="仅看待分派队列", required=False)

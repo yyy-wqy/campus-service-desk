@@ -42,7 +42,7 @@ class ChatTests(TicketFixtureMixin, TestCase):
         self.assertEqual(NotificationEvent.objects.filter(kind='chat').last().deliveries.get().recipient, self.student)
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, "pending_work")
-        self.assertEqual(ticket.repair_version, 0)
+        self.assertEqual(ticket.repair_version, 1)
 
     def test_input_limits_and_idempotency(self):
         ticket = self.assigned()

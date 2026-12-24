@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import MaintenanceApplication, MaintenanceMaterial
-from locations.models import Building, FaultCategory
+from locations.models import Building, FaultCategory, MaintenanceDepartment
 
 from .cancellations import submit_cancellation
 from .models import Ticket, TicketHistory
@@ -53,7 +53,8 @@ class AdminTicketWorkflowTests(TestCase):
             name="流程测试教学楼",
             building_type="teach",
         )
-        cls.category = FaultCategory.objects.create(name="流程测试电气设备")
+        cls.department = MaintenanceDepartment.objects.create(name="流程测试维修部门")
+        cls.category = FaultCategory.objects.create(name="流程测试电气设备", suggested_department=cls.department)
 
     def setUp(self):
         self.ticket = self.create_ticket()
@@ -105,6 +106,8 @@ class AdminTicketWorkflowTests(TestCase):
                 size=100,
                 sha256="a" * 64,
             )
+        if role == "maintenance":
+            self.department.members.add(worker)
         return worker
 
     def test_admin_atomically_accepts_and_assigns_while_ordinary_user_is_denied(self):
@@ -247,7 +250,7 @@ class AdminTicketWorkflowTests(TestCase):
 
         with self.assertRaises(IntegrityError), transaction.atomic():
             Ticket.objects.filter(pk=self.ticket.pk).update(
-                status=Ticket.Status.PENDING_WORK
+                status=Ticket.Status.IN_PROGRESS
             )
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
@@ -577,7 +580,7 @@ class AdminTicketWorkflowTests(TestCase):
         ):
             response = self.client.post(
                 reverse("tickets:accept", args=(self.ticket.pk,)),
-                {"worker": worker.pk},
+                {"worker": worker.pk, "department": self.department.pk, "version": self.ticket.repair_version},
                 follow=True,
             )
         self.assertEqual(response.status_code, 200)
@@ -593,7 +596,7 @@ class AdminTicketWorkflowTests(TestCase):
         with patch.object(Ticket, "save", side_effect=DatabaseError("write failed")):
             response = self.client.post(
                 reverse("tickets:accept", args=(self.ticket.pk,)),
-                {"worker": worker.pk},
+                {"worker": worker.pk, "department": self.department.pk, "version": self.ticket.repair_version},
                 follow=True,
             )
 
@@ -630,7 +633,7 @@ class AdminTicketWorkflowTests(TestCase):
         with patch.object(Ticket, "save", new=save_with_one_lock):
             response = self.client.post(
                 reverse("tickets:accept", args=(self.ticket.pk,)),
-                {"worker": worker.pk},
+                {"worker": worker.pk, "department": self.department.pk, "version": self.ticket.repair_version},
                 follow=True,
             )
 
@@ -668,7 +671,7 @@ class AdminTicketWorkflowTests(TestCase):
 
         response = self.client.post(
             reverse("tickets:accept", args=(self.ticket.pk,)),
-            {"worker": worker.pk},
+            {"worker": worker.pk, "department": self.department.pk, "version": self.ticket.repair_version},
             follow=True,
         )
         self.assertContains(response, "工单已受理并完成首次分派")

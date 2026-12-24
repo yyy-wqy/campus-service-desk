@@ -1,19 +1,22 @@
 from django import forms
 
-from .workflow_forms import TicketAssignmentForm
+from .models import Ticket
+from .workflow_forms import DepartmentAssignmentForm
 
 
-class TicketTransferForm(TicketAssignmentForm):
-    version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+class TicketTransferForm(DepartmentAssignmentForm):
     reason = forms.CharField(
         label="转派原因", max_length=1000,
         widget=forms.Textarea(attrs={"rows": 3}),
     )
 
     def __init__(self, *args, ticket, **kwargs):
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, ticket=ticket, **kwargs)
+        self.fields["department"].required = ticket.department_id is None
+        self.fields["department"].empty_label = "请选择承办部门"
         self.fields["worker"].label = "新维修人员"
-        self.fields["worker"].queryset = self.fields["worker"].queryset.exclude(
-            pk=ticket.current_assignee_id
-        )
-        self.initial.setdefault("version", ticket.repair_version)
+        if ticket.status == Ticket.Status.IN_PROGRESS:
+            self.fields["worker"].required = True
+            self.fields["worker"].empty_label = "请选择维修人员"
+        if ticket.department is not None:
+            self.initial["department"] = ticket.department_id

@@ -15,17 +15,19 @@ WRITABLE = {Ticket.Status.PENDING_WORK, Ticket.Status.IN_PROGRESS, Ticket.Status
 
 def participant(actor, ticket):
     current = current_business_user(actor)
-    if not current or ticket.current_assignee_id is None:
+    if not current:
         return None
     if current.role in {"student", "teacher"} and current.pk == ticket.reporter_id:
-        return current
+        queued_or_cancelled = ticket.status in {Ticket.Status.PENDING_WORK, Ticket.Status.CANCELLED}
+        if ticket.current_assignee_id or (queued_or_cancelled and ticket.chat_messages.exists()):
+            return current
     if current.role == "maintenance" and current.pk == ticket.current_assignee_id:
         return current
     return None
 
 
 def writable(ticket):
-    return ticket.status in WRITABLE and not ticket.cancellation_pending
+    return ticket.current_assignee_id is not None and ticket.status in WRITABLE and not ticket.cancellation_pending
 
 
 def serialize(message):

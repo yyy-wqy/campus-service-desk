@@ -2,22 +2,24 @@ from django import forms
 from django.db.models import Prefetch
 
 from accounts.models import MaintenanceApplication, MaintenanceMaterial, User
+from locations.models import MaintenanceDepartment
 
 from .models import Ticket
 
 
-def assignable_workers():
+def assignable_workers(department=None):
     qualifications = MaintenanceMaterial.objects.filter(
         category=MaintenanceMaterial.Category.QUALIFICATION,
         active=True,
         disposed_at__isnull=True,
     ).order_by("name", "pk")
-    return (
+    workers = (
         User.objects.filter(
             role=User.Role.MAINTENANCE,
             is_active=True,
             approval_status=User.ApprovalStatus.APPROVED,
             qualification_application__status=MaintenanceApplication.Status.APPROVED,
+            maintenance_departments__is_active=True,
         )
         .select_related("qualification_application")
         .prefetch_related(
@@ -25,10 +27,23 @@ def assignable_workers():
                 "qualification_application__materials",
                 queryset=qualifications,
                 to_attr="assignment_qualifications",
-            )
+            ),
+            Prefetch("maintenance_departments", queryset=MaintenanceDepartment.objects.filter(is_active=True),
+                     to_attr="assignment_departments"),
         )
-        .order_by("real_name", "username")
+        .distinct().order_by("real_name", "username")
     )
+    return workers.filter(maintenance_departments=department) if department is not None else workers
+
+
+class WorkerSelect(forms.Select):
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(name, value, label, selected, index, subindex, attrs)
+        if value:
+            option["attrs"]["data-departments"] = " ".join(
+                str(department.pk) for department in value.instance.assignment_departments
+            )
+        return option
 
 
 class WorkerChoiceField(forms.ModelChoiceField):
@@ -38,7 +53,8 @@ class WorkerChoiceField(forms.ModelChoiceField):
         qualifications = [item.name for item in materials if item.name]
         name = worker.real_name or worker.username
         return (
-            f"{name}（{worker.username}）｜专业方向："
+            f"{name}（{worker.username}）｜"
+            f"{'、'.join(department.name for department in worker.assignment_departments)}｜专业方向："
             f"{('、'.join(directions) or '未填写')}｜已通过资质："
             f"{('、'.join(qualifications) or '未填写')}"
         )
@@ -61,8 +77,37 @@ class TicketAssignmentForm(forms.Form):
         label="维修人员",
         queryset=User.objects.none(),
         empty_label="请选择维修人员",
+        widget=WorkerSelect,
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, department=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["worker"].queryset = assignable_workers()
+        self.fields["worker"].queryset = assignable_workers(department)
+
+
+class DepartmentAssignmentForm(TicketAssignmentForm):
+    department = forms.ModelChoiceField(
+        label="承办部门", queryset=MaintenanceDepartment.objects.filter(is_active=True),
+        empty_label="请选择承办部门",
+    )
+    version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    field_order = ("department", "worker", "reason", "version")
+
+    def __init__(self, *args, ticket, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["worker"].required = False
+        self.fields["worker"].empty_label = "暂不选人，进入待分派队列"
+        suggested = ticket.fault_category.suggested_department
+        if suggested and suggested.is_active:
+            self.initial.setdefault("department", suggested.pk)
+        self.initial.setdefault("version", ticket.repair_version)
+
+
+class QueueAssignmentForm(TicketAssignmentForm):
+    version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+
+    def __init__(self, *args, ticket, **kwargs):
+        super().__init__(*args, department=ticket.department, **kwargs)
+        if not ticket.department or not ticket.department.is_active:
+            self.fields["worker"].queryset = User.objects.none()
+        self.initial.setdefault("version", ticket.repair_version)

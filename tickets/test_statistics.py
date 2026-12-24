@@ -63,7 +63,7 @@ class StatisticsTests(TicketFixtureMixin, TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(self.url)
         self.assertEqual(response.context["statistics"]["total"], 0)
-        self.assertContains(response, "暂无工单（0）", count=2)
+        self.assertContains(response, "暂无工单（0）", count=3)
         self.create_valid_ticket()
         for params in ({"start_date": "bad"}, {"start_date": "2026-12-06", "end_date": "2026-12-05"},
                        {"end_date": "9999-12-31"}, {"start_date": "2026-02-30"}):
