@@ -1,39 +1,22 @@
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.views.decorators.cache import never_cache
 
-from accounts.models import User
-from tickets.permissions import can_view_ticket
-from .models import Notification, NotificationEvent
+from .access import target_url
+from .forms import NotificationPreferenceForm
+from .models import Notification, NotificationPreference
 from .services import current_recipient
 
 
 def personal_notifications(request):
     current = current_recipient(request.user)
     return current, Notification.objects.filter(recipient=current).select_related("event", "event__ticket")
-
-
-def target_url(user, notification):
-    event = notification.event
-    if event.ticket_id:
-        if not can_view_ticket(user, event.ticket):
-            raise PermissionDenied("你已无权查看此通知关联的业务记录。")
-        if event.kind == NotificationEvent.Kind.CHAT and user.role not in {
-            User.Role.STUDENT, User.Role.TEACHER, User.Role.MAINTENANCE
-        }:
-            raise PermissionDenied
-        return reverse("tickets:detail", args=[event.ticket_id])
-    if event.account_id == user.pk:
-        if user.role != User.Role.MAINTENANCE and user.approval_status != User.ApprovalStatus.APPROVED:
-            return reverse("notifications:list")
-        return reverse("accounts:qualifications" if user.role == User.Role.MAINTENANCE else "accounts:profile")
-    raise PermissionDenied
 
 
 @login_required
@@ -76,6 +59,23 @@ def mark_read(request, pk):
     get_object_or_404(notifications, pk=pk)
     Notification.objects.filter(pk=pk, recipient=current, read_at=None).update(read_at=timezone.now())
     return redirect("notifications:list")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+@never_cache
+def preferences(request):
+    current, _ = personal_notifications(request)
+    preference, _ = NotificationPreference.objects.get_or_create(user=current)
+    form = NotificationPreferenceForm(request.POST if request.method == "POST" else None, instance=preference)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "邮件通知偏好已保存。")
+        return redirect("notifications:preferences")
+    return render(request, "notifications/preferences.html", {
+        "form": form,
+        "email_channel_enabled": bool(getattr(settings, "NOTIFICATION_EMAIL_ENABLED", False)),
+    })
 
 
 @login_required

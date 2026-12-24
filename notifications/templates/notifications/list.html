@@ -7,6 +7,7 @@
     <div class="form-actions">
       <a class="button button-secondary" href="{% url 'notifications:list' %}">全部通知</a>
       <a class="button button-secondary" href="{% url 'notifications:list' %}?unread=1">只看未读</a>
+      <a class="button button-secondary" href="{% url 'notifications:preferences' %}">邮件通知设置</a>
     </div>
   </section>
   {% for notification in page_obj %}

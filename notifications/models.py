@@ -35,6 +35,66 @@ class Notification(models.Model):
         indexes = [models.Index(fields=("recipient", "read_at"), name="notification_recipient_read")]
 
 
+class NotificationPreference(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notification_preference",
+    )
+    business_email_enabled = models.BooleanField("接收普通业务邮件", default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class NotificationDelivery(models.Model):
+    class Channel(models.TextChoices):
+        EMAIL = "email", "邮件"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "待投递"
+        SENDING = "sending", "发送中"
+        ACCEPTED = "accepted", "服务商已受理"
+        DELIVERED = "delivered", "已送达"
+        RETRYABLE_FAILURE = "retryable_failure", "可重试失败"
+        PERMANENT_FAILURE = "permanent_failure", "永久失败"
+        UNKNOWN = "unknown", "结果未知"
+        SUPPRESSED = "suppressed", "无需发送"
+
+    event = models.ForeignKey(NotificationEvent, on_delete=models.PROTECT, related_name="external_deliveries")
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="external_deliveries",
+    )
+    channel = models.CharField(max_length=20, choices=Channel.choices, default=Channel.EMAIL)
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.PENDING)
+    provider_reference = models.CharField(max_length=255, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    first_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    failure_reason = models.CharField(max_length=64, blank=True)
+    manual_review = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("pk",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("event", "recipient", "channel"),
+                name="notification_delivery_identity_unique",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("status", "next_retry_at"), name="notif_delivery_due_idx"),
+            models.Index(
+                fields=("recipient", "channel", "last_attempt_at"),
+                name="notif_delivery_window_idx",
+            ),
+        ]
+
+
 class ConfirmationReminder(models.Model):
     result = models.ForeignKey("tickets.RepairResult", on_delete=models.PROTECT, related_name="reminders")
     sequence = models.PositiveSmallIntegerField()
