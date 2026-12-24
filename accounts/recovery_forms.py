@@ -26,10 +26,14 @@ class AccountPasswordResetForm(PasswordResetForm):
         )
         if html_email_template_name:
             message.attach_alternative(render_to_string(html_email_template_name, context), "text/html")
-        result = send_message(message)
-        if result.status not in {MailStatus.ACCEPTED, MailStatus.SIMULATED}:
+        try:
+            status = send_message(message).status
+        except Exception:
+            # Keep the public response uniform even if a custom backend fails.
+            status = MailStatus.UNKNOWN
+        if status not in {MailStatus.ACCEPTED, MailStatus.SIMULATED}:
             logging.getLogger("operations").warning("password_reset_mail", extra={
-                "event": f"password_reset_mail_{result.status}",
+                "event": f"password_reset_mail_{status}",
             })
 
     def get_users(self, email):

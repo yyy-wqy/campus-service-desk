@@ -114,7 +114,8 @@ def consume_registration_code(*, student_number, name, email, code):
     ):
         return False
     if (
-        re.fullmatch(r"[0-9]{6}", code)
+        isinstance(code, str)
+        and re.fullmatch(r"[0-9]{6}", code)
         and constant_time_compare(record.digest, _mac("code", identity, code))
     ):
         record.usable = False

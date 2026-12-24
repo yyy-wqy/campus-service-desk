@@ -20,7 +20,7 @@
 
 生产环境设置 `DJANGO_DEBUG=False`、`DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`，配置 `DJANGO_DEFAULT_FROM_EMAIL`、`DJANGO_EMAIL_HOST`、`DJANGO_EMAIL_PORT` 和 SMTP 认证账号。根据部署方要求启用 587 STARTTLS（`DJANGO_EMAIL_USE_TLS=True`）或 465 隐式 TLS（`DJANGO_EMAIL_USE_SSL=True`），两者互斥。将 `DJANGO_EMAIL_HOST_PASSWORD` 放在服务的密钥管理或受限进程环境中，测试和生产使用独立凭据。配置示例见 [.env.example](../.env.example)。
 
-开发和测试可使用 `django.core.mail.backends.locmem.EmailBackend` 的进程内模拟邮箱。使用开发默认控制台后端时，验证码和业务邮件也转入模拟邮箱。查看验证码仅在隔离测试进程中读取 `django.core.mail.outbox`。密码找回保留原有的开发控制台预览，生产环境须使用 SMTP。
+开发和测试可使用 `django.core.mail.backends.locmem.EmailBackend` 的进程内模拟邮箱。使用开发控制台或文件后端时，验证码和业务邮件转入进程内模拟邮箱。查看验证码仅在隔离测试进程中读取 `django.core.mail.outbox`。密码找回保留原有的开发控制台预览，生产环境须使用 SMTP。
 
 排查明确拒绝时检查发件人授权、SMTP 账号、加密选项和配额。遇到未知结果时检查供应商侧记录，确认同一投递的结果后再交由 #65 决定重试。排查记录保留脱敏的状态、受理时间与可用的关联标识，避免记录验证码、重置链接、完整地址和 SMTP 响应正文。
 

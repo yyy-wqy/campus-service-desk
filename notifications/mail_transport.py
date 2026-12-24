@@ -7,6 +7,7 @@ from enum import StrEnum
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMessage, get_connection
 from django.core.validators import validate_email
 from django.core.mail.backends.smtp import EmailBackend
@@ -73,9 +74,15 @@ def send_message(message, *, private=False):
     if len(message.to) != 1 or message.cc or message.bcc:
         raise ValueError("Exactly one recipient is required.")
     backend_path = settings.EMAIL_BACKEND
-    if private and backend_path == "django.core.mail.backends.console.EmailBackend":
+    if private and backend_path in {
+        "django.core.mail.backends.console.EmailBackend",
+        "django.core.mail.backends.filebased.EmailBackend",
+    }:
         backend_path = "django.core.mail.backends.locmem.EmailBackend"
-    backend = get_connection(backend=backend_path, fail_silently=False)
+    try:
+        backend = get_connection(backend=backend_path, fail_silently=False)
+    except (ImproperlyConfigured, ImportError, ValueError):
+        return MailResult(MailStatus.PERMANENT_FAILURE)
     if isinstance(backend, EmailBackend):
         return _send_smtp(backend, message)
     try:
