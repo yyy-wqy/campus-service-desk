@@ -90,7 +90,6 @@ class Ticket(models.Model):
         "category_teacher_only_snapshot",
     )
     ASSIGNEE_REQUIRED_STATUSES = (
-        Status.PENDING_WORK,
         Status.IN_PROGRESS,
         Status.PENDING_CONFIRMATION,
         Status.COMPLETED,
@@ -115,6 +114,11 @@ class Ticket(models.Model):
         blank=True,
         null=True,
     )
+    department = models.ForeignKey(
+        "locations.MaintenanceDepartment", on_delete=models.PROTECT,
+        related_name="tickets", verbose_name="承办部门", blank=True, null=True,
+    )
+    department_name_snapshot = models.CharField("承办时部门名称", max_length=100, blank=True)
     building = models.ForeignKey(
         "locations.Building",
         on_delete=models.PROTECT,
@@ -177,7 +181,6 @@ class Ticket(models.Model):
                 condition=(
                     ~models.Q(
                         status__in=(
-                            "pending_work",
                             "in_progress",
                             "pending_confirmation",
                             "completed",
@@ -198,6 +201,10 @@ class Ticket(models.Model):
 
     def __str__(self):
         return f"{self.number} {self.title}"
+
+    @property
+    def awaiting_assignment(self):
+        return self.status == self.Status.PENDING_WORK and self.current_assignee_id is None
 
     def clean(self):
         super().clean()

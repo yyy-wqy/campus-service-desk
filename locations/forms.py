@@ -1,8 +1,9 @@
 from django import forms
+from django.db.models import Q
 
 from accounts.models import User
 
-from .models import Building, FaultCategory, PublicAreaOption, StudentHousing
+from .models import Building, FaultCategory, MaintenanceDepartment, PublicAreaOption, StudentHousing
 
 
 def _strip_name(value):
@@ -76,12 +77,18 @@ class BuildingForm(forms.ModelForm):
 class FaultCategoryForm(forms.ModelForm):
     class Meta:
         model = FaultCategory
-        fields = ("name", "is_teacher_only", "is_active")
+        fields = ("name", "is_teacher_only", "is_active", "suggested_department")
         labels = {
             "name": "分类名称",
             "is_teacher_only": "教师专用设备",
             "is_active": "启用",
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["suggested_department"].queryset = MaintenanceDepartment.objects.filter(
+            Q(is_active=True) | Q(pk=self.instance.suggested_department_id)
+        )
 
     def clean_name(self):
         name = _strip_name(self.cleaned_data.get("name"))
@@ -91,6 +98,14 @@ class FaultCategoryForm(forms.ModelForm):
         if duplicates.exists():
             raise forms.ValidationError("已存在同名分类。")
         return name
+
+
+class MaintenanceDepartmentForm(forms.ModelForm):
+    class Meta:
+        model = MaintenanceDepartment
+        fields = ("name", "is_active", "members")
+        widgets = {"members": forms.SelectMultiple(attrs={"size": 10})}
+        help_texts = {"members": "可多选。人员可以加入多个维修部门。"}
 
 
 class PublicAreaOptionForm(forms.ModelForm):

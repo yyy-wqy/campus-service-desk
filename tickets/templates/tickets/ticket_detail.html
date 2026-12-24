@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ ticket.number }}｜校园智办{% endblock %}
 
@@ -35,6 +36,7 @@
         <div><dt>报修人</dt><dd>{{ ticket.contact_name_snapshot }}</dd></div>
         <div><dt>联系方式</dt><dd>{{ ticket.contact_phone_snapshot|default:'未填写' }}</dd></div>
         <div><dt>优先级</dt><dd>{{ ticket.get_priority_display }}</dd></div>
+        <div><dt>承办部门</dt><dd>{{ ticket.department_name_snapshot|default:"未确定" }}</dd></div>
         <div><dt>当前处理人</dt><dd>{% if ticket.current_assignee %}{{ ticket.current_assignee.real_name|default:ticket.current_assignee.username }}{% else %}待分派{% endif %}</dd></div>
       </dl>
     </aside>
@@ -44,15 +46,12 @@
       <h2>管理员操作</h2>
       {% if ticket.status == 'pending_acceptance' %}
         <div class="admin-action-grid">
-          <form class="ticket-form" method="post" action="{% url 'tickets:accept' ticket.pk %}">
+          <form class="ticket-form" method="post" action="{% url 'tickets:accept' ticket.pk %}" data-department-assignment>
             {% csrf_token %}
-            <h3>受理并首次分派</h3>
-            <p>受理与首次分派会同时完成；任一步骤失败都不会改变工单。</p>
-            <div class="field-group">
-              <label for="{{ assignment_form.worker.id_for_label }}">{{ assignment_form.worker.label }}</label>
-              {{ assignment_form.worker }}
-            </div>
-            <button class="button button-primary" type="submit">确认受理并分派</button>
+            <h3>受理工单</h3>
+            <p>按故障类别预选建议部门。填写维修人员可同时完成分派，留空可进入待分派队列。</p>
+            {{ assignment_form.as_p }}
+            <button class="button button-primary" type="submit">确认受理并分派或入队</button>
           </form>
           <form class="ticket-form" method="post" action="{% url 'tickets:reject' ticket.pk %}">
             {% csrf_token %}
@@ -77,8 +76,17 @@
         </form>
       {% endif %}
 
-      {% if ticket.status == 'pending_work' and not ticket.current_assignee %}
-        <p class="form-alert">工单处于待处理状态但没有处理人，数据状态异常，请联系系统管理员核查。</p>
+      {% if ticket.awaiting_assignment and not ticket.cancellation_pending %}
+        {% if ticket.department.is_active %}
+          <form class="ticket-form" method="post" action="{% url 'tickets:assign_queued' ticket.pk %}">
+            {% csrf_token %}
+            <h3>待分派队列</h3>
+            {{ queue_form.as_p }}
+            <button class="button button-primary" type="submit">确认分派</button>
+          </form>
+        {% else %}
+          <p>请先调整为启用的承办部门，再分派维修人员。</p>
+        {% endif %}
       {% endif %}
     </section>
   {% endif %}
@@ -114,4 +122,7 @@
       <a class="button button-secondary" href="{% url 'tickets:cancellation_request' ticket.pk %}">{% if ticket.status == 'pending_acceptance' %}取消工单{% else %}申请取消{% endif %}</a>
     {% endif %}
   </div>
+{% endblock %}
+{% block extra_js %}
+  {% if user.role == 'admin' %}<script src="{% static 'js/department-assignment.js' %}" defer></script>{% endif %}
 {% endblock %}

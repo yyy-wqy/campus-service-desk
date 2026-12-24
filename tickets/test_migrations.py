@@ -1,11 +1,14 @@
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 from locations.models import Building, FaultCategory
 
 from .models import Ticket
+from .cancellations import review_cancellation, submit_cancellation
+from .services import accept_and_assign_ticket
+from .tests import TicketFixtureMixin
 
 
 class TicketAssignmentConstraintMigrationTests(TransactionTestCase):
@@ -58,3 +61,44 @@ class TicketAssignmentConstraintMigrationTests(TransactionTestCase):
         ticket.refresh_from_db()
         self.assertEqual(ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
         self.assertIsNone(ticket.current_assignee)
+
+
+class DepartmentQueueMigrationTests(TicketFixtureMixin, TransactionTestCase):
+    before = ("tickets", "0007_ticketrating_ratingmoderation_and_more")
+    after = ("tickets", "0008_remove_ticket_ticket_processing_status_has_assignee_and_more")
+
+    def test_upgrade_keeps_legacy_data_and_rollback_requires_drained_queue(self):
+        TicketFixtureMixin.setUpTestData.__func__(type(self))
+        existing = accept_and_assign_ticket(
+            ticket=self.create_valid_ticket(), actor=self.admin, worker=self.maintenance,
+        )
+        history = list(existing.history.order_by("pk").values_list("pk", flat=True))
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+        executor.migrate([self.before])
+        historical = executor.loader.project_state([self.before]).apps.get_model("tickets", "Ticket")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            historical.objects.filter(pk=existing.pk).update(current_assignee=None)
+
+        MigrationExecutor(connection).migrate([self.after])
+        existing.refresh_from_db()
+        self.assertEqual(existing.current_assignee_id, self.maintenance.pk)
+        self.assertIsNone(existing.department_id)
+        self.assertEqual(list(existing.history.order_by("pk").values_list("pk", flat=True)), history)
+        self.assertEqual(existing.building_name_snapshot, self.teaching_building.name)
+        queued = accept_and_assign_ticket(
+            ticket=self.create_valid_ticket(), actor=self.admin, worker=None, department=self.department,
+        )
+        for status in (Ticket.Status.IN_PROGRESS, Ticket.Status.PENDING_CONFIRMATION, Ticket.Status.COMPLETED):
+            with self.subTest(status=status), self.assertRaises(IntegrityError), transaction.atomic():
+                Ticket.objects.filter(pk=queued.pk).update(status=status)
+        with self.assertRaisesRegex(RuntimeError, "清空待分派队列"):
+            MigrationExecutor(connection).migrate([self.before])
+        queued.refresh_from_db()
+        self.assertTrue(queued.awaiting_assignment)
+        application = submit_cancellation(ticket=queued, actor=self.student)
+        review_cancellation(application=application, actor=self.admin, decision="approved")
+        MigrationExecutor(connection).migrate([self.before])
+        self.assertEqual(historical.objects.get(pk=queued.pk).status, Ticket.Status.CANCELLED)
+        self.assertEqual(list(existing.history.order_by("pk").values_list("pk", flat=True)), history)

@@ -48,12 +48,15 @@ class TicketAdmin(admin.ModelAdmin):
         "priority",
         "reporter",
         "current_assignee",
+        "department_name_snapshot",
         "created_at",
     )
-    list_filter = ("status", "priority", "building_type_snapshot")
+    list_filter = ("status", "priority", "building_type_snapshot", "department")
     search_fields = ("number", "title", "contact_name_snapshot")
     readonly_fields = Ticket.IMMUTABLE_FIELDS + (
         "current_assignee",
+        "department",
+        "department_name_snapshot",
         "priority",
         "status",
         "cancellation_pending",

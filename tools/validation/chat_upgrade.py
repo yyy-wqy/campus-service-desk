@@ -18,7 +18,7 @@ def main():
     from accounts.models import User, MaintenanceApplication
     from chat.models import ChatMessage, LegacyChatNotificationEvent
     from core.private_files import private_directory
-    from locations.models import Building, FaultCategory
+    from locations.models import Building, FaultCategory, MaintenanceDepartment
     from notifications.models import Notification, NotificationEvent
     from tickets.services import create_ticket, accept_and_assign_ticket
     from tickets.transfer_services import transfer_ticket
@@ -38,7 +38,9 @@ def main():
         MaintenanceApplication.objects.create(worker=worker, status="approved")
     disabled = User.objects.create(username="upgrade-disabled", role="maintenance", approval_status="approved", is_active=False)
     building = Building.objects.create(name="迁移验收楼", building_type="teach")
-    category = FaultCategory.objects.create(name="迁移验收类别")
+    department = MaintenanceDepartment.objects.create(name="迁移验收维修部门")
+    department.members.add(old, new)
+    category = FaultCategory.objects.create(name="迁移验收类别", suggested_department=department)
     ticket = create_ticket(reporter=student, building=building, fault_category=category, title="迁移验收", description="灯具损坏", location_kind="room", room_number="A101")
     ticket = accept_and_assign_ticket(ticket=ticket, actor=admin, worker=old)
     messages = [ChatMessage.objects.create(ticket=ticket, sender=student, content=f"legacy-{i}", client_id=uuid4()) for i in range(3)]

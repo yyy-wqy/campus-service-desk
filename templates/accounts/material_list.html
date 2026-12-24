@@ -4,6 +4,13 @@
   <p>专业方向：{{ material.direction|default:'不适用' }} · 证书类别：{{ material.certificate_category }}</p>
   <p>编号：{{ material.certificate_number|default:'未填写' }} · 机构：{{ material.issuer|default:'未填写' }}</p>
   <p>发证日期：{{ material.issued_on|default:'未填写' }} · 有效期：{% if material.permanent %}长期有效{% else %}{{ material.expires_on|default:'未填写' }}{% endif %}</p>
+  {% if material.category == "qualification" %}
+  <p>技能：{{ material.skills|default:'待补录' }} · 专业资质代码：{{ material.get_qualification_code_display|default:'待补录' }} · {{ material.validity_label }}</p>
+  {% if material.revocation %}<p>第{{ material.revocation.version }}轮 · {{ material.revocation.reviewer.username }} · {{ material.revocation.created_at }} · 失效原因：{{ material.revocation.reason }}</p>
+  {% elif user.role == "admin" and application.status == "approved" and not material.disposed_at %}
+  <form method="post" action="{% url 'accounts:material_revoke' application.pk material.pk %}">{% csrf_token %}
+  <input type="hidden" name="version" value="{{ application.version }}"><label>失效原因 <input name="reason" required></label><button type="submit" class="button button-secondary">标记此项资质失效</button></form>{% endif %}
+  {% endif %}
   {% if not material.disposed_at %}<a href="{% url 'accounts:material_download' material.pk %}">授权下载：{{ material.original_name }}</a>{% else %}<span>已按政策受控处置</span>{% endif %}
   {% if editable %}<form method="post" action="{% url 'accounts:material_retire' material.pk %}">{% csrf_token %}<button type="submit" class="button button-secondary">移出本轮材料（历史保留）</button></form>{% endif %}
 </article>

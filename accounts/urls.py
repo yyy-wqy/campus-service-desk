@@ -13,6 +13,7 @@ urlpatterns = [
     path("materials/<int:material_id>/retire/", qualification_views.retire, name="material_retire"),
     path("maintenance-reviews/", qualification_views.review, name="maintenance_reviews"),
     path("maintenance-reviews/<int:application_id>/", qualification_views.review, name="maintenance_review"),
+    path("maintenance-reviews/<int:application_id>/materials/<int:material_id>/revoke/", qualification_views.revoke, name="material_revoke"),
     path("maintenance/<int:worker_id>/deactivate/", qualification_views.deactivate, name="maintenance_deactivate"),
     path("profile/", management.profile, name="profile"),
     path("reviews/", management.reviews, name="reviews"),

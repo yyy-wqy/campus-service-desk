@@ -43,7 +43,7 @@ def main():
     from core.backups import create_backup, restore_backup
     from core.operational_logging import DailyJSONHandler
     from core.private_files import private_directory
-    from locations.models import Building, FaultCategory
+    from locations.models import Building, FaultCategory, MaintenanceDepartment
     from tickets.cancellations import submit_cancellation, review_cancellation
     from tickets.models import Ticket
     from tickets.repair_services import start_repair, submit_repair_result, confirm_repair_result
@@ -86,7 +86,9 @@ def main():
         if role == "maintenance":
             MaintenanceApplication.objects.create(worker=user, status="approved")
     building = Building.objects.create(name="聊天验收楼", building_type="teach")
-    category = FaultCategory.objects.create(name="聊天验收灯具")
+    department = MaintenanceDepartment.objects.create(name="聊天验收维修部门")
+    department.members.add(users["worker"], users["worker-new"])
+    category = FaultCategory.objects.create(name="聊天验收灯具", suggested_department=department)
     ticket = create_ticket(reporter=users["student"], building=building, fault_category=category,
                            title="聊天验收", description="灯具损坏", location_kind="room", room_number="A101")
     ticket = accept_and_assign_ticket(ticket=ticket, actor=users["admin"], worker=users["worker"])

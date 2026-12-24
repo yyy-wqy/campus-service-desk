@@ -1,8 +1,14 @@
+from zoneinfo import ZoneInfo
+
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
 from django.db.models.functions import Lower, Trim
+from django.utils import timezone
 
 from .contact_validation import normalize_email, normalize_phone
+
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 class User(AbstractUser):
@@ -102,8 +108,42 @@ class MaintenanceApplication(models.Model):
     version = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        permissions = [("review_maintenance_material", "审核维修资质并访问原件")]
+
+
+class MaintenanceMaterialQuerySet(models.QuerySet):
+    def eligible_for_recommendation(self, on_date=None):
+        day = on_date or timezone.localdate(timezone=SHANGHAI)
+        return self.filter(
+            category="qualification", active=True, disposed_at__isnull=True,
+            qualification_code__in=MaintenanceMaterial.Code.values,
+            application__worker__role=User.Role.MAINTENANCE,
+            application__worker__is_active=True,
+            application__worker__approval_status="approved", application__status="approved",
+            maintenancereview__application_id=models.F("application_id"),
+            maintenancereview__result="approved",
+            maintenancereview__version=models.F("application__version"),
+            issued_on__lte=day, revocation__isnull=True,
+        ).filter(
+            models.Q(permanent=True, expires_on__isnull=True)
+            | models.Q(permanent=False, expires_on__gte=day)
+        ).exclude(skills="").exclude(issuer="").exclude(certificate_number="").exclude(
+            direction=""
+        ).exclude(name="").distinct()
+
 
 class MaintenanceMaterial(models.Model):
+    class Code(models.TextChoices):
+        ELECTRICAL = "v1.electrical", "电气"
+        PLUMBING = "v1.plumbing", "给排水"
+        FACILITIES = "v1.facilities", "设施维修"
+        EQUIPMENT = "v1.equipment", "设备维修"
+
+    objects = MaintenanceMaterialQuerySet.as_manager()
+    skills = models.CharField("技能", max_length=250, blank=True)
+    qualification_code = models.CharField("专业资质代码", max_length=30, choices=Code.choices, blank=True)
+
     class Category(models.TextChoices):
         EMPLOYMENT = "employment", "工作关系证明"
         QUALIFICATION = "qualification", "专业资质证明"
@@ -126,6 +166,27 @@ class MaintenanceMaterial(models.Model):
     uploaded_at = models.DateTimeField(auto_now_add=True)
     active = models.BooleanField(default=True)
     disposed_at = models.DateTimeField(null=True)
+
+    @property
+    def validity_label(self):
+        if hasattr(self, "revocation"):
+            return "已标记失效"
+        today = timezone.localdate(timezone=SHANGHAI)
+        if self.expires_on and self.expires_on < today:
+            return "已过期"
+        if self.issued_on and self.issued_on > today:
+            return "尚未生效"
+        if not self.issued_on or not (self.permanent or self.expires_on):
+            return "有效期信息待补录"
+        return "有效期内"
+
+
+class MaterialRevocation(models.Model):
+    material = models.OneToOneField(MaintenanceMaterial, on_delete=models.PROTECT, related_name="revocation")
+    reviewer = models.ForeignKey(User, on_delete=models.PROTECT)
+    version = models.PositiveIntegerField()
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class MaintenanceReview(models.Model):
