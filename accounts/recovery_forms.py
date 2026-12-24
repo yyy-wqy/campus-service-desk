@@ -1,6 +1,13 @@
+import logging
+
 from django import forms
 from django.contrib.auth.forms import PasswordResetForm, UsernameField
 from django.core.exceptions import ValidationError
+from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
+from django.views.decorators.debug import sensitive_variables
+
+from notifications.mail_transport import MailStatus, send_message
 
 from .models import User
 from .contact_validation import validate_contact
@@ -9,6 +16,21 @@ from .contact_validation import validate_contact
 class AccountPasswordResetForm(PasswordResetForm):
     username = UsernameField(label="账号", max_length=150)
     field_order = ("username", "email")
+
+    @sensitive_variables("context", "message")
+    def send_mail(self, subject_template_name, email_template_name, context, from_email,
+                  to_email, html_email_template_name=None):
+        subject = "".join(render_to_string(subject_template_name, context).splitlines())
+        message = EmailMultiAlternatives(
+            subject, render_to_string(email_template_name, context), from_email, [to_email],
+        )
+        if html_email_template_name:
+            message.attach_alternative(render_to_string(html_email_template_name, context), "text/html")
+        result = send_message(message)
+        if result.status not in {MailStatus.ACCEPTED, MailStatus.SIMULATED}:
+            logging.getLogger("operations").warning("password_reset_mail", extra={
+                "event": f"password_reset_mail_{result.status}",
+            })
 
     def get_users(self, email):
         # Keep Django's active-account, usable-password and email checks.

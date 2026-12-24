@@ -222,3 +222,15 @@ class MaterialDisposal(models.Model):
     status = models.CharField(max_length=20, default="started", choices=[("started", "处理中"), ("completed", "已完成"), ("failed", "失败待核验")])
     failure_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+class RegistrationEmailCode(models.Model):
+    """One issuance record per registration identity, with a resend cooldown."""
+
+    identity_key = models.CharField(max_length=64, primary_key=True)
+    binding = models.CharField(max_length=64)
+    digest = models.CharField(max_length=64)
+    sent_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    generation = models.UUIDField()
+    failures = models.PositiveSmallIntegerField(default=0)
+    usable = models.BooleanField(default=True)
