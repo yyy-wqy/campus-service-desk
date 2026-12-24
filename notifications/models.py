@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class NotificationEvent(models.Model):
@@ -92,6 +93,27 @@ class NotificationDelivery(models.Model):
                 fields=("recipient", "channel", "last_attempt_at"),
                 name="notif_delivery_window_idx",
             ),
+        ]
+
+
+class NotificationDeliveryAttempt(models.Model):
+    """One reserved provider attempt, including retries, for quota accounting."""
+
+    delivery = models.ForeignKey(
+        NotificationDelivery,
+        on_delete=models.CASCADE,
+        related_name="attempts_log",
+    )
+    attempted_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ("attempted_at", "pk")
+        indexes = [
+            models.Index(
+                fields=("delivery", "attempted_at"),
+                name="notif_attempt_delivery_idx",
+            ),
+            models.Index(fields=("attempted_at",), name="notif_attempt_time_idx"),
         ]
 
 

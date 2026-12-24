@@ -29,12 +29,13 @@ from notifications.contracts import (
 
 ## 持久化与状态
 
-新增 `notifications/0003_notificationpreference_notificationdelivery.py`：
+新增 `notifications/0003_notificationpreference_notificationdelivery.py` 和 `0004_notificationdeliveryattempt.py`：
 
 - `NotificationPreference`：每个用户一条普通业务邮件偏好，默认开启。
 - `NotificationDelivery`：事件、原接收人、渠道唯一，保存 `status`、`attempts`、首次/最近尝试时间、下次重试时间、到期时间、失败代码、人工核对标记和服务商引用。状态包括 `pending`、`sending`、`accepted`、`delivered`、`retryable_failure`、`permanent_failure`、`unknown`、`suppressed`。
+- `NotificationDeliveryAttempt`：每次领取发送时记录一次真实尝试时间，供每收件人小时/日配额计数；失败重试同样占用额度。
 - 业务写入（如 `TicketHistory`、审核记录、确认提醒）调用现有 `notifications.services.deliver()` 时，站内事件、站内通知和邮件意图在同一事务登记。事务回滚不会留下任何意图，因而不可能发信。
-- 发送任务先按到期时间和状态选出少量记录，在短事务内复核并领取（`sending`），事务结束后才调用发送方。发送方 I/O 不持有工单事务锁；领取状态用条件更新防止并发重复发送。
+- 发送任务按创建时间先进先出选择到期的少量记录，避免新通知以空的重试时间永久插队，耗尽额度后才轮到受限旧通知。领取在短事务内复核并完成（`sending`），同时写入一次尝试记录占用配额；事务结束后才调用发送方。发送方 I/O 不持有工单事务锁；领取状态用条件更新防止并发重复发送。
 - 进程在领取后异常退出时，超时（默认 5 分钟）的 `sending` 记录会恢复为 `unknown`，再尝试可信查询；不能确认时进入人工核对，不盲目重发。
 - 发送前在领取事务内复核：渠道开关、当前邮箱绑定与格式、账号启用及有效审核状态、用户退订偏好、站内通知存在性和当前对象访问权限。工单已转派给他人时，旧处理人的通知不会发信，用 `permission_lost` 记录；站内提醒仍按其原有规则保留。
 
@@ -45,7 +46,7 @@ from notifications.contracts import (
 - 永久拒绝不自动重试。`accepted` 只表示服务商受理，不当作送达；缺少服务商编号时仍保持已受理，只有可信查询才能补录编号或确认送达。
 - `unknown` 优先调用适配器查询。查询不可用、结果模糊或服务商不支持去重时，记录为结果未知并标记人工核对，不自动重发；只有适配器明确声明幂等重放时才用同一逻辑键有限重试。
 - 回执只能把未知/已受理等状态推进到已受理、已送达或永久失败；已送达不会被旧回执或旧查询降级。回执错配不会影响其他投递。
-- 普通业务邮件应用侧上限为每收件人每小时 5 条、每日 20 条。超限进入受限队列，记录 `rate_limited` 和下次可尝试时间；受限队列到期仍无法发送时记录失败并转人工核对。正式额度按应用与供应方的较小值执行。
+- 普通业务邮件应用侧上限为每收件人每小时 5 条、每日 20 条，按实际发送尝试计数；重试和当前记录此前的尝试都计入，本次领取在发送前占用一次额度。超限进入受限队列，记录 `rate_limited` 和下次可尝试时间。从未实际尝试的通知不提前启动 24 小时到期计时，待额度释放后按创建时间公平发送；首次真实尝试后的重试窗口到期仍无法完成时才记录失败并转人工。正式额度按应用与供应方的较小值执行。
 - 失败原因只保存经过限定的稳定代码（如 `preference_disabled`、`permission_lost`、`provider_exception`、`result_unknown`、`retry_exhausted`、`rate_limit_expired`），不保存邮件正文、验证码或服务商原始响应。
 
 ## 运行与检查
@@ -69,6 +70,7 @@ python manage.py send_notification_deliveries
 - 发送方在领取事务提交后调用；发送前复核偏好、邮箱、账号与对象权限。
 - 首次结果未知、可信查询确认临时拒绝并保留建议重试时间、查询不可用进入人工核对、显式幂等重放同一逻辑键。
 - 重试 1/5/30 分钟与三次上限、`Retry-After`、24 小时到期、每收件人小时/日配额延迟恢复。
+- 持续新增通知时受限旧通知不被插队饿死；从未尝试的受限通知不提前到期；重试实际调用同样受小时/日配额限制。
 - 已受理/已送达不被旧查询或回执降级；回执错配只影响自身；站内通知与工单状态不受邮件失败影响。
 - 通用模板不含业务私密内容；邮件偏好页面与发送命令行为。
 
@@ -80,4 +82,4 @@ python manage.py test --noinput
 node --test tests/js/*.cjs
 ```
 
-2026-12-24 本次分支在可写临时目录的本地环境执行 `python manage.py test --noinput`，456 项全部通过；`node --test tests/js/*.cjs` 14 项通过；`manage.py check` 无问题，`makemigrations --check --dry-run` 无遗漏。另在隔离临时库完成 `migrate notifications 0002 → 0003 → 0002` 的升级和回退演练，迁移依赖、建表和逆向删除均成功，演练库随后删除。测试使用独立的 Django 测试库和进程内模拟发送方。未配置真实 SMTP、未注册系统计划任务，真实投递证据由 #66/#70 补充。与 #60 待分派队列的接入不需要新接口：队列受理或分派仍调用既有业务写入，站内事件登记后会自动生成邮件意图。
+2026-12-24 审核修改并合并当前 main 后，在可写临时目录的本地环境执行 `python manage.py test --noinput`，472 项全部通过；`node --test tests/js/*.cjs` 15 项通过；`manage.py check` 无问题，`makemigrations --check --dry-run` 无遗漏。另在隔离临时库完成 `migrate notifications 0002 → 0004 → 0002` 的升级和回退演练，迁移依赖、建表和逆向删除均成功，演练库随后删除。测试使用独立的 Django 测试库和进程内模拟发送方。未配置真实 SMTP、未注册系统计划任务，真实投递证据由 #66/#70 补充。与 #60 待分派队列的接入不需要新接口：队列受理或分派仍调用既有业务写入，站内事件登记后会自动生成邮件意图。

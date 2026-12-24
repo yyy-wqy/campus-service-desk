@@ -28,7 +28,13 @@ from .delivery import (
     process_delivery,
     reconcile_delivery,
 )
-from .models import Notification, NotificationDelivery, NotificationEvent, NotificationPreference
+from .models import (
+    Notification,
+    NotificationDelivery,
+    NotificationDeliveryAttempt,
+    NotificationEvent,
+    NotificationPreference,
+)
 from .services import deliver
 
 
@@ -488,6 +494,82 @@ class DeliveryPolicyTests(DeliveryFixtureMixin, TestCase):
         self.assertEqual(deferred.status, NotificationDelivery.Status.ACCEPTED)
         self.assertEqual(deferred.expires_at, now + timedelta(hours=25))
         self.assertEqual(len(provider.requests), 6)
+
+    @override_settings(NOTIFICATION_EMAIL_HOURLY_LIMIT=5)
+    def test_untried_rate_limited_intent_does_not_expire_before_first_attempt(self):
+        now = timezone.now()
+        ticket = self.create_valid_ticket()
+        for index in range(6):
+            self.event_for(ticket=ticket, key=f"delivery-test:untried-quota:{index}")
+        provider = ScriptedProvider()
+        dispatch_due_deliveries(provider, now=now)
+        deferred = NotificationDelivery.objects.get(
+            status=NotificationDelivery.Status.PENDING,
+            next_retry_at__isnull=False,
+        )
+        self.assertIsNone(deferred.expires_at)
+        self.assertEqual(deferred.attempts, 0)
+        dispatch_due_deliveries(provider, now=now + timedelta(hours=25))
+        deferred.refresh_from_db()
+        self.assertEqual(deferred.status, NotificationDelivery.Status.ACCEPTED)
+        self.assertEqual(deferred.attempts, 1)
+
+    @override_settings(NOTIFICATION_EMAIL_HOURLY_LIMIT=5)
+    def test_deferred_intent_is_not_starved_by_continuous_new_traffic(self):
+        now = timezone.now()
+        ticket = self.create_valid_ticket()
+        for index in range(6):
+            self.event_for(ticket=ticket, key=f"delivery-test:starve:{index}")
+        provider = ScriptedProvider()
+        dispatch_due_deliveries(provider, now=now)
+        deferred = NotificationDelivery.objects.get(
+            status=NotificationDelivery.Status.PENDING,
+            next_retry_at__isnull=False,
+        )
+        self.assertIsNone(deferred.expires_at)
+        for cycle in range(3):
+            for index in range(5):
+                self.event_for(ticket=ticket, key=f"delivery-test:starve:{cycle}:{index}")
+            dispatch_due_deliveries(provider, now=now + timedelta(hours=cycle + 1, seconds=30))
+            deferred.refresh_from_db()
+            self.assertEqual(deferred.status, NotificationDelivery.Status.ACCEPTED)
+            next_deferred = NotificationDelivery.objects.filter(
+                status=NotificationDelivery.Status.PENDING,
+                next_retry_at__isnull=False,
+            ).order_by("pk").first()
+            self.assertIsNotNone(next_deferred)
+            self.assertIsNone(next_deferred.expires_at)
+            deferred = next_deferred
+        self.assertEqual(len(provider.requests), 20)
+
+    @override_settings(NOTIFICATION_EMAIL_HOURLY_LIMIT=5, NOTIFICATION_EMAIL_DAILY_LIMIT=20)
+    def test_retry_attempts_consume_recipient_quota(self):
+        now = timezone.now()
+        provider = ScriptedProvider(
+            responses=[(DeliveryStatus.RETRYABLE_FAILURE, None, None, "temp")] * 8,
+        )
+        ticket = self.create_valid_ticket()
+        _, _, first = self.event_for(ticket=ticket, key="delivery-test:retry-quota:1")
+        _, _, second = self.event_for(ticket=ticket, key="delivery-test:retry-quota:2")
+        dispatch_due_deliveries(provider, now=now)
+        self.assertEqual(len(provider.requests), 2)
+        dispatch_due_deliveries(provider, now=now + timedelta(seconds=60))
+        self.assertEqual(len(provider.requests), 4)
+        dispatch_due_deliveries(provider, now=now + timedelta(seconds=360))
+        self.assertEqual(len(provider.requests), 5)
+        dispatch_due_deliveries(provider, now=now + timedelta(seconds=2160))
+        self.assertEqual(len(provider.requests), 5)
+        self.assertEqual(
+            NotificationDeliveryAttempt.objects.filter(
+                delivery__recipient_id=self.student.pk,
+            ).count(),
+            5,
+        )
+        first.refresh_from_db()
+        second.refresh_from_db()
+        for record in (first, second):
+            self.assertEqual(record.status, NotificationDelivery.Status.RETRYABLE_FAILURE)
+            self.assertFalse(record.manual_review)
 
     def test_delivery_failure_does_not_change_ticket_or_in_app_notification(self):
         ticket = self.create_valid_ticket()

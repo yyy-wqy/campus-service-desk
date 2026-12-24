@@ -31,7 +31,12 @@ from .contracts import (
     DeliveryStatus,
     VerifiedDeliveryLookup,
 )
-from .models import Notification, NotificationDelivery, NotificationPreference
+from .models import (
+    Notification,
+    NotificationDelivery,
+    NotificationDeliveryAttempt,
+    NotificationPreference,
+)
 from .services import current_recipient
 
 logger = logging.getLogger("operations")
@@ -218,6 +223,10 @@ def _schedule_retry(record, now, retry_after):
 
 
 def _expired(record, now, *, rate_limited=False):
+    # The 24-hour window starts with the first real provider attempt. A record
+    # that has only waited behind a quota is still pending, not expired.
+    if record.first_attempt_at is None:
+        return False
     if record.status == NotificationDelivery.Status.UNKNOWN:
         fields = {
             "status": NotificationDelivery.Status.UNKNOWN,
@@ -263,7 +272,9 @@ def _suppressed(record, reason, now):
 
 
 def _deferred(record, until, now):
-    expires_at = record.expires_at or (now + timedelta(seconds=_expiry_seconds()))
+    # An untried record must not start the retry-expiry clock while it waits
+    # behind a quota. The clock starts only when _claim records its first try.
+    expires_at = record.expires_at if record.first_attempt_at is not None else None
     return _conditional_update(
         record,
         status=record.status,
@@ -275,7 +286,7 @@ def _deferred(record, until, now):
 
 
 def _rate_limit_until(record, now):
-    """Return the next time a per-recipient quota allows another ordinary item."""
+    """Return the next time a recipient quota allows another actual attempt."""
     if record.channel != NotificationDelivery.Channel.EMAIL:
         return None
     windows = (
@@ -287,19 +298,18 @@ def _rate_limit_until(record, now):
         limit = _setting_int(setting_name, default)
         if limit <= 0:
             continue
-        recent = NotificationDelivery.objects.filter(
-            recipient_id=record.recipient_id,
-            channel=NotificationDelivery.Channel.EMAIL,
-            attempts__gt=0,
-            last_attempt_at__gt=now - window,
-            last_attempt_at__lte=now,
-        ).exclude(pk=record.pk)
+        recent = NotificationDeliveryAttempt.objects.filter(
+            delivery__recipient_id=record.recipient_id,
+            delivery__channel=NotificationDelivery.Channel.EMAIL,
+            attempted_at__gt=now - window,
+            attempted_at__lte=now,
+        )
         count = recent.count()
         if count < limit:
             continue
         excess = count - limit + 1
         timestamps = list(
-            recent.order_by("last_attempt_at").values_list("last_attempt_at", flat=True)[:excess]
+            recent.order_by("attempted_at").values_list("attempted_at", flat=True)[:excess]
         )
         if timestamps:
             candidate = timestamps[-1] + window
@@ -365,7 +375,12 @@ def _claim(record, now):
         failure_reason="",
         updated_at=now,
     )
-    return _fresh(record.pk) if updated else None
+    if not updated:
+        return None
+    # Reserve the quota slot in the same transaction as the claim. Retries and
+    # earlier attempts are therefore counted; a failed claim leaves no slot.
+    NotificationDeliveryAttempt.objects.create(delivery_id=record.pk, attempted_at=now)
+    return _fresh(record.pk)
 
 
 @retry_sqlite_lock
@@ -378,7 +393,11 @@ def _gate_and_claim(delivery_id, now):
         return "missing", None, None, None
     if not _is_due(record, now):
         return "not_due", None, None, None
-    if record.expires_at is not None and now >= record.expires_at:
+    if (
+        record.first_attempt_at is not None
+        and record.expires_at is not None
+        and now >= record.expires_at
+    ):
         _expired(record, now, rate_limited=record.failure_reason == "rate_limited")
         return "expired", None, None, None
     if not _email_enabled():
@@ -394,8 +413,8 @@ def _gate_and_claim(delivery_id, now):
 
     until = _rate_limit_until(record, now)
     if until is not None:
-        expiry = record.expires_at or (now + timedelta(seconds=_expiry_seconds()))
-        if until >= expiry:
+        expiry = record.expires_at if record.first_attempt_at is not None else None
+        if expiry is not None and until >= expiry:
             _expired(record, now, rate_limited=True)
             return "expired", None, None, None
         _deferred(record, until, now)
@@ -741,10 +760,13 @@ def dispatch_due_deliveries(provider=None, *, now=None, limit=None, recover_stal
         summary["recovered"] = _recover_stale_sending(provider, now)
     if limit is None:
         limit = _batch_size()
+    # Fair FIFO ordering by creation time. Ordering by a nullable retry time
+    # would put every new intent ahead of older quota-deferred intents whenever
+    # SQLite sorts NULL first, starving them indefinitely.
     ids = list(
         NotificationDelivery.objects.filter(
             channel=NotificationDelivery.Channel.EMAIL,
-        ).filter(_due_filter(now)).order_by("next_retry_at", "pk").values_list("pk", flat=True)[:max(limit, 0)]
+        ).filter(_due_filter(now)).order_by("created_at", "pk").values_list("pk", flat=True)[:max(limit, 0)]
     )
     for delivery_id in ids:
         outcome = process_delivery(delivery_id, provider, now=now)
