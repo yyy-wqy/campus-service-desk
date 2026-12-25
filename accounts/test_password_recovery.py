@@ -83,6 +83,17 @@ class PasswordRecoveryTests(TestCase):
         response = self.client.post(reverse("accounts:login"), {"username": self.user.username, "password": NEW_PASSWORD})
         self.assertRedirects(response, reverse("core:home"))
 
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
+        EMAIL_USE_TLS=True, EMAIL_USE_SSL=True,
+    )
+    def test_invalid_mail_configuration_keeps_generic_reset_response(self):
+        with self.assertLogs("operations", level="WARNING") as captured:
+            response = self.request_reset()
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(captured.records[0].event, "password_reset_mail_permanent_failure")
+        self.assertNotIn(self.user.email, repr(captured.records[0].__dict__))
+
     def test_unknown_mismatched_and_ineligible_accounts_get_same_response(self):
         cases = (
             ({"username": "unknown"}, {}),
