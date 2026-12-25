@@ -15,7 +15,8 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
-from notifications.mail_transport import MailStatus, send_message
+from notifications.contracts import DeliveryStatus
+from notifications.mail_transport import SimulationStatus, send_message
 from .contact_validation import normalize_email
 from .database_retry import retry_sqlite_lock
 from .models import RegistrationEmailCode
@@ -27,7 +28,7 @@ MAX_FAILURES = 5
 
 @dataclass(frozen=True)
 class CodeDispatch:
-    status: MailStatus | None
+    status: DeliveryStatus | SimulationStatus | None
     resend_at: datetime
 
 
@@ -97,9 +98,9 @@ def request_registration_code(*, student_number, name, email):
         to=[email],
     )
     result = send_message(message, private=True)
-    if result.status in {MailStatus.PERMANENT_FAILURE, MailStatus.RETRYABLE_FAILURE}:
+    if result in {DeliveryStatus.PERMANENT_FAILURE, DeliveryStatus.RETRYABLE_FAILURE}:
         RegistrationEmailCode.objects.filter(pk=identity, generation=generation).update(usable=False)
-    return CodeDispatch(result.status, resend_at)
+    return CodeDispatch(result, resend_at)
 
 
 @sensitive_variables("code")

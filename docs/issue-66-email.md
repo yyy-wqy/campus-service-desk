@@ -10,11 +10,7 @@
 
 ## 与 #65 联验
 
-- 由 #65 确认事件、接收人、邮件偏好及发送权限后，在工单事务外调用 `notifications.mail_transport.send_business_mail`。传入已复核的 `destination`、来自部署配置的绝对通知中心地址 `portal_url` 和模板键。模板键为 `review`、`assigned`、`result` 和 `confirmation_reminder`，邮件仅包含事件类别和通知中心地址。
-- 将服务返回的 `status`、`provider_reference` 和 `retry_after` 与 #65 已保存的投递标识关联。SMTP 成功返回 `accepted` 且没有可查询的服务商编号。明确临时拒绝和永久拒绝分别对应 `retryable_failure` 和 `permanent_failure`。发送过程中连接中断或超时返回 `unknown`，由投递层保留状态并等待证据。模拟发送返回 `simulated`，单独记录。
-- 原生 SMTP 不提供按投递查询。如果供应商另有查询接口，由配置了该供应商账号的客户端提供 `query(account, attempt_key)`，将验证过的查询响应转换成 `ProviderEvidence`。查询必须按原发信账号和原尝试标识执行。只有唯一匹配且带编号的结果可补录编号。仅对结果未知的原尝试，查询确认临时拒绝后才可返回可重试及建议时间。不可用、错配或歧义时继续保留原状态。
-- 回执在供应商客户端完成真实性验证后，再用 `receipt_matches` 核对账号、原尝试标识和已知编号。SMTP 受理及未经关联的回执均不能用于确认送达。
-- #65 的数据库、邮件开关、偏好、作业和有限重试由其任务实现。本 PR 以模拟 SMTP 和查询接口验证 #66。真实送达以及接入 #65 模型后的业务联验各自记录。
+启用业务邮件后，将 `DJANGO_NOTIFICATION_EMAIL_PROVIDER` 设为 `notifications.mail_transport.SmtpNotificationProvider`，将 `DJANGO_NOTIFICATION_PORTAL_ORIGIN` 设为用户可访问的站点源地址（例如 `https://campus.example.edu`）。投递作业使用共享契约的 generic_update 模板和通知详情相对路径生成邮件。SMTP 接受后记录 accepted，最终应答丢失时记录 unknown。标准 SMTP 不支持投递查询或幂等重发，未知结果需人工核实。
 
 ## SMTP 部署与排查
 
@@ -31,4 +27,4 @@
 
 ## 自测
 
-`python manage.py test accounts.test_email_verification accounts.test_password_recovery notifications.test_mail_transport` 使用虚构地址、进程内模拟邮箱及模拟 SMTP/供应商响应，验证过期、并发与频率、重发、绑定、错误次数、重放、发送失败、接受和送达状态区别、查询不可用、回执错配及可信临时拒绝。
+`python manage.py test accounts.test_email_verification accounts.test_password_recovery notifications.test_mail_transport` 使用虚构地址、进程内模拟邮箱及模拟 SMTP 响应，验证验证码生命周期、业务投递、通知链接、偏好与未知结果处理。

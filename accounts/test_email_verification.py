@@ -9,7 +9,8 @@ from django.core import mail
 from django.db import close_old_connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
-from notifications.mail_transport import MailResult, MailStatus
+from notifications.contracts import DeliveryStatus
+from notifications.mail_transport import SimulationStatus
 from .email_verification import consume_registration_code, request_registration_code
 from .models import RegistrationEmailCode
 
@@ -34,7 +35,7 @@ class RegistrationCodeTests(TestCase):
             status = request_registration_code(**IDENTITY)
         code = latest_code()
         self.assertEqual(code, "000083")
-        self.assertEqual(status.status, MailStatus.SIMULATED)
+        self.assertEqual(status.status, SimulationStatus.SIMULATED)
         self.assertEqual(status.resend_at, NOW + timedelta(seconds=60))
         for override in (
             {"student_number": "123"}, {"name": "其他学生"}, {"email": "other@example.invalid"},
@@ -57,7 +58,7 @@ class RegistrationCodeTests(TestCase):
             self.assertEqual(len(mail.outbox), 1)
 
             self.clock.return_value = NOW + timedelta(seconds=60)
-            self.assertEqual(request_registration_code(**IDENTITY).status, MailStatus.SIMULATED)
+            self.assertEqual(request_registration_code(**IDENTITY).status, SimulationStatus.SIMULATED)
         self.assertNotEqual(old, latest_code())
         self.assertFalse(consume_registration_code(**IDENTITY, code=old))
         self.assertTrue(consume_registration_code(**IDENTITY, code=latest_code()))
@@ -74,16 +75,16 @@ class RegistrationCodeTests(TestCase):
         self.assertFalse(consume_registration_code(**IDENTITY, code=latest_code()))
 
     def test_sender_failure_disables_code_but_preserves_cooldown(self):
-        with patch("accounts.email_verification.send_message", return_value=MailResult(MailStatus.RETRYABLE_FAILURE)) as send:
-            self.assertEqual(request_registration_code(**IDENTITY).status, MailStatus.RETRYABLE_FAILURE)
+        with patch("accounts.email_verification.send_message", return_value=DeliveryStatus.RETRYABLE_FAILURE) as send:
+            self.assertEqual(request_registration_code(**IDENTITY).status, DeliveryStatus.RETRYABLE_FAILURE)
             code = re.search(r"[0-9]{6}", send.call_args.args[0].body)[0]
             self.assertFalse(consume_registration_code(**IDENTITY, code=code))
             self.assertIsNone(request_registration_code(**IDENTITY).status)
             send.assert_called_once()
 
     def test_unknown_outcome_can_be_used_if_the_mail_arrives_and_is_not_retried(self):
-        with patch("accounts.email_verification.send_message", return_value=MailResult(MailStatus.UNKNOWN)) as send:
-            self.assertEqual(request_registration_code(**IDENTITY).status, MailStatus.UNKNOWN)
+        with patch("accounts.email_verification.send_message", return_value=DeliveryStatus.UNKNOWN) as send:
+            self.assertEqual(request_registration_code(**IDENTITY).status, DeliveryStatus.UNKNOWN)
             code = re.search(r"[0-9]{6}", send.call_args.args[0].body)[0]
             self.assertIsNone(request_registration_code(**IDENTITY).status)
             send.assert_called_once()
@@ -102,7 +103,7 @@ class RegistrationCodeTests(TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             result = request_registration_code(**IDENTITY)
-        self.assertEqual(result.status, MailStatus.SIMULATED)
+        self.assertEqual(result.status, SimulationStatus.SIMULATED)
         self.assertEqual(output.getvalue(), "")
         self.assertEqual(mail.outbox[0].to, [IDENTITY["email"]])
 
@@ -118,6 +119,6 @@ class ConcurrentRegistrationCodeTests(TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcome = list(pool.map(request, range(2)))
-        self.assertCountEqual(outcome, [MailStatus.SIMULATED, None])
+        self.assertCountEqual(outcome, [SimulationStatus.SIMULATED, None])
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(RegistrationEmailCode.objects.count(), 1)

@@ -7,7 +7,8 @@ from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.views.decorators.debug import sensitive_variables
 
-from notifications.mail_transport import MailStatus, send_message
+from notifications.contracts import DeliveryStatus
+from notifications.mail_transport import SimulationStatus, send_message
 
 from .models import User
 from .contact_validation import validate_contact
@@ -27,13 +28,13 @@ class AccountPasswordResetForm(PasswordResetForm):
         if html_email_template_name:
             message.attach_alternative(render_to_string(html_email_template_name, context), "text/html")
         try:
-            status = send_message(message).status
+            status = send_message(message)
         except Exception:
             # Keep the public response uniform even if a custom backend fails.
-            status = MailStatus.UNKNOWN
-        if status not in {MailStatus.ACCEPTED, MailStatus.SIMULATED}:
+            status = DeliveryStatus.UNKNOWN
+        if status not in {DeliveryStatus.ACCEPTED, SimulationStatus.SIMULATED}:
             logging.getLogger("operations").warning("password_reset_mail", extra={
-                "event": f"password_reset_mail_{status}",
+                "event": f"password_reset_mail_{status.value}",
             })
 
     def get_users(self, email):
