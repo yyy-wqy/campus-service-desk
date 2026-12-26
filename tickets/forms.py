@@ -1,9 +1,11 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.forms.models import ModelChoiceIterator
 
 from locations.models import Building, FaultCategory, PublicAreaOption
 from locations.scope import (
     active_public_areas,
+    indoor_labels,
     reportable_buildings,
     reportable_categories,
     validate_repair_scope,
@@ -14,12 +16,46 @@ from .services import create_ticket
 from .photo_forms import PhotoField
 
 
+class LocationChoices(ModelChoiceIterator):
+    """只对当前报修人有权选择的地点分组，提交仍按主键校验。"""
+
+    def __iter__(self):
+        if self.field.empty_label is not None:
+            yield "", self.field.empty_label
+        groups = {}
+        for place in self.queryset:
+            groups.setdefault(place.building_type, []).append(self.choice(place))
+        for code, label in Building.BUILDING_TYPE_CHOICES:
+            if code in groups:
+                yield label, groups[code]
+
+
+class PlaceSelect(forms.Select):
+    def create_option(self, name, value, *args, **kwargs):
+        option = super().create_option(name, value, *args, **kwargs)
+        instance = getattr(value, "instance", None)
+        if isinstance(instance, Building):
+            if instance.building_type in Building.OUTDOOR_TYPES:
+                option["attrs"]["data-outdoor"] = "1"
+            else:
+                kind, label, example = indoor_labels(instance.building_type)
+                option["attrs"].update({"data-kind": kind, "data-label": label, "data-example": example})
+        if isinstance(instance, PublicAreaOption) and instance.is_other:
+            option["attrs"]["data-other"] = "1"
+        return option
+
+
+class LocationField(forms.ModelChoiceField):
+    iterator = LocationChoices
+    widget = PlaceSelect
+
+
 class TicketCreateForm(forms.Form):
     photos = PhotoField()
-    building = forms.ModelChoiceField(
-        label="楼栋",
+    building = LocationField(
+        label="报修地点",
         queryset=Building.objects.none(),
-        empty_label="请选择楼栋",
+        empty_label="请选择楼栋或校园设施",
     )
     fault_category = forms.ModelChoiceField(
         label="故障类别",
@@ -36,23 +72,23 @@ class TicketCreateForm(forms.Form):
         choices=Ticket.LocationKind.choices,
     )
     room_number = forms.CharField(
-        label="房间号",
+        label="室内位置",
         max_length=20,
         required=False,
-        help_text="位置类型选择“房间”时填写。",
     )
     public_area = forms.ModelChoiceField(
         label="公共区域",
+        widget=PlaceSelect,
         queryset=PublicAreaOption.objects.none(),
         empty_label="请选择公共区域",
         required=False,
         help_text="位置类型选择“公共区域”时填写。",
     )
     public_area_other = forms.CharField(
-        label="其他公共区域",
+        label="具体位置",
         max_length=50,
         required=False,
-        help_text="仅在公共区域选择“其他”时填写。",
+        help_text="选择“其他”时，请填写方位或附近的设施。",
     )
     preferred_visit_time = forms.CharField(
         label="方便上门时间",
@@ -70,10 +106,22 @@ class TicketCreateForm(forms.Form):
             reporter
         ).order_by("name")
         self.fields["public_area"].queryset = active_public_areas()
+        self._set_location_labels(None)
+
+    def _set_location_labels(self, building_type):
+        kind, label, example = indoor_labels(building_type)
+        self.fields["location_kind"].choices = [
+            (Ticket.LocationKind.ROOM, kind),
+            (Ticket.LocationKind.PUBLIC_AREA, Ticket.LocationKind.PUBLIC_AREA.label),
+        ]
+        self.fields["room_number"].label = label
+        self.fields["room_number"].widget.attrs["placeholder"] = example
 
     def clean(self):
         cleaned = super().clean()
         building = cleaned.get("building")
+        if building:
+            self._set_location_labels(building.building_type)
         category = cleaned.get("fault_category")
         if building and category:
             try:

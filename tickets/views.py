@@ -47,7 +47,8 @@ def ticket_create(request):
         return HttpResponseForbidden("当前账号无权提交报修工单。")
 
     form_data = request.POST if request.method == "POST" else None
-    form = TicketCreateForm(form_data, request.FILES, reporter=request.user)
+    form_files = request.FILES if request.method == "POST" else None
+    form = TicketCreateForm(form_data, form_files, reporter=request.user)
     if request.method == "POST" and form.is_valid():
         try:
             ticket = form.save()

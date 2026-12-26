@@ -24,7 +24,7 @@
       <p class="description-text">{{ ticket.description|linebreaksbr }}</p>
       <h2>位置信息</h2>
       <dl class="detail-list">
-        <div><dt>楼栋</dt><dd>{{ ticket.building_name_snapshot }}</dd></div>
+        <div><dt>报修地点</dt><dd>{{ ticket.building_name_snapshot }}</dd></div>
         <div><dt>具体位置</dt><dd>{{ ticket.get_location_kind_display }} · {{ ticket.location_detail }}</dd></div>
         <div><dt>故障类别</dt><dd>{{ ticket.category_name_snapshot }}</dd></div>
         <div><dt>方便上门时间</dt><dd>{{ ticket.preferred_visit_time|default:'未填写' }}</dd></div>

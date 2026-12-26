@@ -34,7 +34,7 @@
   <article class="surface-card"><h2>工单总量</h2><strong>{{ statistics.total }}</strong></article>
   {% for item in statistics.statuses %}<article class="surface-card"><h2>{{ item.label }}</h2><strong>{{ item.count }}</strong></article>{% endfor %}
 </section>
-<p>楼栋和故障类别按提交时名称统计：改名前后的名称分别展示，停用资料的历史工单仍计入；相同快照名称合并计数。</p>
+<p>报修地点和故障类别按提交时的名称统计。同名记录合并，改名前后分别展示，停用后仍保留历史数据。</p>
 <section class="statistics-cards" aria-label="维修指标">
   <article class="surface-card"><h2>完成率</h2><strong>{{ statistics.completion }}</strong><p>有效报修 {{ statistics.valid }} 单</p></article>
   <article class="surface-card"><h2>平均维修时长（小时）</h2><strong>{{ statistics.hours }}</strong>{% if statistics.duration_missing %}<p>{{ statistics.duration_missing }} 单已完成工单缺少首次开始或最后维修结果记录，暂无法计算平均维修时长。</p>{% endif %}</article>
@@ -46,7 +46,7 @@
     <h2>维修人员工作量</h2>
     <ul>{% for item in statistics.workers %}<li>{{ item.name }}：{{ item.count }} 单</li>{% empty %}<li>暂无分派记录</li>{% endfor %}</ul>
   </section>
-  <section class="surface-card"><h2>楼栋分布</h2><table class="data-table"><caption>按提交时楼栋名称统计</caption><thead><tr><th scope="col">提交时楼栋</th><th scope="col">工单数</th></tr></thead><tbody>{% for item in statistics.buildings %}<tr><th scope="row">{{ item.name }}</th><td>{{ item.count }}</td></tr>{% empty %}<tr><td colspan="2">暂无工单（0）</td></tr>{% endfor %}</tbody></table></section>
+  <section class="surface-card"><h2>报修地点分布</h2><table class="data-table"><caption>按提交时地点名称统计</caption><thead><tr><th scope="col">提交时地点</th><th scope="col">工单数</th></tr></thead><tbody>{% for item in statistics.buildings %}<tr><th scope="row">{{ item.name }}</th><td>{{ item.count }}</td></tr>{% empty %}<tr><td colspan="2">暂无工单（0）</td></tr>{% endfor %}</tbody></table></section>
   <section class="surface-card"><h2>故障类别分布</h2><table class="data-table"><caption>按提交时故障类别名称统计</caption><thead><tr><th scope="col">提交时故障类别</th><th scope="col">工单数</th></tr></thead><tbody>{% for item in statistics.categories %}<tr><th scope="row">{{ item.name }}</th><td>{{ item.count }}</td></tr>{% empty %}<tr><td colspan="2">暂无工单（0）</td></tr>{% endfor %}</tbody></table></section>
   <section class="surface-card">
     <h2>维修部门分布</h2>

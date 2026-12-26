@@ -40,7 +40,7 @@
       <a class="ticket-row" href="{% url 'tickets:detail' ticket.pk %}">
         <div><strong>{{ ticket.title }}</strong><span>{{ ticket.number }}</span></div>
         <div>
-          <span>楼栋（报修时名称）：{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
+          <span>地点（报修时名称）：{{ ticket.building_name_snapshot }} · {{ ticket.location_detail }}</span>
           <small>故障类别（报修时名称）：{{ ticket.category_name_snapshot }}</small>
           {% if user.role == 'admin' %}<small>承办部门：{{ ticket.department_name_snapshot|default:"未确定" }}</small>{% endif %}
           <small>提交时间：{{ ticket.created_at|date:'Y-m-d H:i' }}</small>

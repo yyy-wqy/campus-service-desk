@@ -2,6 +2,7 @@ from accounts.models import MaintenanceMaterial
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from locations.scope import indoor_labels
 
 
 class TicketDailySequence(models.Model):
@@ -71,6 +72,11 @@ class Ticket(models.Model):
     class LocationKind(models.TextChoices):
         ROOM = "room", "房间"
         PUBLIC_AREA = "public_area", "公共区域"
+
+    def get_location_kind_display(self):
+        if self.location_kind == self.LocationKind.ROOM:
+            return indoor_labels(self.building_type_snapshot)[0]
+        return dict(self.LocationKind.choices).get(self.location_kind, self.location_kind)
 
     IMMUTABLE_FIELDS = (
         "number",

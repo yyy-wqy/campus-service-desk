@@ -1,5 +1,6 @@
 from django import forms
 from django.db.models import Q
+from django.db.models.functions import Length
 
 from accounts.models import User
 
@@ -31,7 +32,7 @@ class HousingForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["building"].queryset = Building.objects.filter(
             building_type="dorm", is_active=True
-        ).order_by("name")
+        ).order_by(Length("name"), "name")
 
 
 class StudentHousingForm(HousingForm):
@@ -61,7 +62,7 @@ class BuildingForm(forms.ModelForm):
     class Meta:
         model = Building
         fields = ("name", "building_type", "is_active")
-        labels = {"name": "楼栋名称", "building_type": "建筑类型", "is_active": "启用"}
+        labels = {"name": "地点名称", "building_type": "地点类型", "is_active": "启用"}
         widgets = {"name": forms.TextInput(attrs={"maxlength": 100})}
 
     def clean_name(self):
@@ -70,7 +71,7 @@ class BuildingForm(forms.ModelForm):
         if self.instance.pk:
             duplicates = duplicates.exclude(pk=self.instance.pk)
         if duplicates.exists():
-            raise forms.ValidationError("已存在同名楼栋。")
+            raise forms.ValidationError("已存在同名地点。")
         return name
 
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}提交报修｜校园智办{% endblock %}
 
@@ -27,4 +28,8 @@
       <button class="button button-primary" type="submit">确认提交</button>
     </div>
   </form>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/repair-place.js' %}" defer></script>
 {% endblock %}

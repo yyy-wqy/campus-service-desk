@@ -33,7 +33,7 @@ class TicketQueryForm(CreationDateRangeForm):
         required=False,
         max_length=100,
         widget=forms.TextInput(
-            attrs={"placeholder": "工单编号、标题、楼栋或位置"}
+            attrs={"placeholder": "工单编号、标题、报修地点或具体位置"}
         ),
     )
     status = forms.ChoiceField(
@@ -55,13 +55,13 @@ class TicketQueryForm(CreationDateRangeForm):
             ("0", "无待审取消申请"),
         ],
     )
-    building = forms.ChoiceField(label="楼栋（报修时名称）", required=False)
+    building = forms.ChoiceField(label="地点（报修时名称）", required=False)
     category = forms.ChoiceField(label="故障类别（报修时名称）", required=False)
 
     def __init__(self, *args, visible_tickets, **kwargs):
         super().__init__(*args, **kwargs)
         for field, snapshot, empty_label in (
-            ("building", "building_name_snapshot", "全部楼栋"),
+            ("building", "building_name_snapshot", "全部地点"),
             ("category", "category_name_snapshot", "全部类别"),
         ):
             names = (

@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Count
+from django.db.models.functions import Length
 from .db_errors import LOCK_CONFLICT_MESSAGE, is_sqlite_lock_error
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -96,7 +97,7 @@ def manage(request):
         request,
         "locations/manage.html",
         {
-            "buildings": Building.objects.order_by("building_type", "name"),
+            "buildings": Building.objects.order_by("building_type", Length("name"), "name"),
             "categories": FaultCategory.objects.select_related("suggested_department").order_by("name"),
             "departments": MaintenanceDepartment.objects.annotate(member_count=Count("members")),
             "public_areas": PublicAreaOption.objects.order_by("sort_order", "name"),
@@ -176,8 +177,8 @@ def building_form(request, pk=None):
         form,
         "locations/form_page.html",
         instance,
-        "楼栋资料已保存。",
-        "编辑楼栋" if instance else "新增楼栋",
+        "报修地点已保存。",
+        "编辑报修地点" if instance else "新增报修地点",
     )
 
 

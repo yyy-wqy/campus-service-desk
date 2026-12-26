@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
 from accounts.models import User
 
@@ -7,14 +8,24 @@ from .models import Building, FaultCategory, PublicAreaOption, StudentHousing
 LOCATION_KIND_ROOM = "room"
 LOCATION_KIND_PUBLIC_AREA = "public_area"
 LOCATION_KIND_CHOICES = (
-    (LOCATION_KIND_ROOM, "房间"),
+    (LOCATION_KIND_ROOM, "室内"),
     (LOCATION_KIND_PUBLIC_AREA, "公共区域"),
 )
 
 DORM = "dorm"
 TEACH = "teach"
+SHARED_TYPES = tuple(key for key, _ in Building.BUILDING_TYPE_CHOICES if key != DORM)
 ROOM_NUMBER_MAX_LENGTH = 20
 PUBLIC_AREA_OTHER_MAX_LENGTH = 50
+
+
+def indoor_labels(building_type):
+    """返回位置类型、具体位置字段名和示例。已有工单按提交时的地点类型显示。"""
+    if building_type == TEACH:
+        return "教室", "教室号", "如一区 203"
+    if building_type == DORM:
+        return "宿舍", "宿舍号", "如 402"
+    return "室内", "室内位置", "请填写楼层、区域或门牌号"
 
 
 def can_report(user):
@@ -104,9 +115,13 @@ def validate_repair_scope(
 
     # 3. 角色与楼栋类型、故障类别的权限范围。
     if not errors and building is not None and fault_category is not None:
-        if reporter.role == User.Role.TEACHER:
-            if building.building_type != TEACH:
-                errors["building"] = "教师只能报修教学楼的设施。"
+        if building.building_type not in (*SHARED_TYPES, DORM):
+            errors["building"] = "该地点暂不支持报修。"
+        elif reporter.role == User.Role.TEACHER:
+            if building.building_type == DORM:
+                errors["building"] = "教师不能报修学生宿舍。"
+            elif fault_category.is_teacher_only and building.building_type != TEACH:
+                errors["fault_category"] = "教学专用设备请在教学楼报修。"
         else:
             if fault_category.is_teacher_only:
                 errors["fault_category"] = "该故障类别为教师专用设备，学生不能报修。"
@@ -118,28 +133,34 @@ def validate_repair_scope(
 
     # 4. 位置类型：房间号与公共区域二选一，且不能提交与选项不一致的文字。
     other_text = (public_area_other or "").strip()
+    _, number_label, _ = indoor_labels(building.building_type if building else None)
     location_detail = ""
     if location_kind not in dict(LOCATION_KIND_CHOICES):
         errors["location_kind"] = "请选择有效的位置类型。"
+    elif (building and building.building_type in Building.OUTDOOR_TYPES
+          and location_kind == LOCATION_KIND_ROOM):
+        errors["location_kind"] = "室外地点请选择公共区域，并填写具体位置。"
     elif location_kind == LOCATION_KIND_ROOM:
         if public_area_provided:
-            errors["public_area"] = "房间号与公共区域只能填写一项。"
+            errors["public_area"] = f"{number_label}与公共区域只能填写一项。"
         if other_text:
             errors["public_area_other"] = "只有选择“其他”公共区域时才能填写具体位置。"
         text = (room_number or "").strip()
         if not text:
-            errors["room_number"] = "请填写房间号。"
+            errors["room_number"] = f"请填写{number_label}。"
         elif len(text) > ROOM_NUMBER_MAX_LENGTH:
-            errors["room_number"] = f"房间号不能超过 {ROOM_NUMBER_MAX_LENGTH} 个字符。"
+            errors["room_number"] = f"{number_label}不能超过 {ROOM_NUMBER_MAX_LENGTH} 个字符。"
         else:
             location_detail = text
     else:
         if (room_number or "").strip():
-            errors["room_number"] = "房间号与公共区域只能填写一项。"
+            errors["room_number"] = f"{number_label}与公共区域只能填写一项。"
         if public_area is None:
             errors["public_area"] = "请选择公共区域。"
         elif not public_area.is_active:
             errors["public_area"] = "该公共区域已停用，请重新选择。"
+        elif building and building.building_type in Building.OUTDOOR_TYPES and not public_area.is_other:
+            errors["public_area"] = "室外地点请选择“其他”并填写具体位置。"
         elif public_area.is_other:
             if not other_text:
                 errors["public_area_other"] = "选择“其他”时必须填写具体位置。"
@@ -174,8 +195,9 @@ def reportable_buildings(user):
     """返回角色可选的楼栋集合（用于表单下拉，最终仍以服务端校验为准）。"""
 
     buildings = Building.objects.filter(is_active=True)
+    shared = Q(building_type__in=SHARED_TYPES)
     if getattr(user, "role", None) == User.Role.TEACHER:
-        return buildings.filter(building_type=TEACH)
+        return buildings.filter(shared)
     if getattr(user, "role", None) == User.Role.STUDENT:
         housing = (
             StudentHousing.objects.filter(student_id=user.pk).first()
@@ -183,10 +205,8 @@ def reportable_buildings(user):
             else None
         )
         if housing is None:
-            return buildings.filter(building_type=TEACH)
-        return buildings.filter(building_type=TEACH) | buildings.filter(
-            pk=housing.building_id
-        )
+            return buildings.filter(shared)
+        return buildings.filter(shared | Q(building_type=DORM, pk=housing.building_id))
     return buildings.none()
 
 
