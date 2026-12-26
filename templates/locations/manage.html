@@ -2,7 +2,7 @@
 {% block title %}基础资料管理 | 校园智办{% endblock %}
 {% block content %}
 <h1>基础资料管理</h1>
-<p class="field-help">楼栋、故障类别和公共区域只停用、不删除；历史工单保留提交时的名称。</p>
+<p class="field-help">报修地点、故障类别和公共区域可停用。历史工单保留提交时的名称。</p>
 <p><a class="button button-secondary button-small" href="{% url 'locations:manage_housing' %}">修改学生住宿信息</a></p>
 
 <section class="manage-section">
@@ -25,8 +25,8 @@
 </section>
 
 <section class="manage-section">
-  <h2>楼栋</h2>
-  <p><a class="button button-primary button-small" href="{% url 'locations:building_create' %}">新增楼栋</a></p>
+  <h2>报修地点</h2>
+  <p><a class="button button-primary button-small" href="{% url 'locations:building_create' %}">新增报修地点</a></p>
   <table class="data-table">
     <thead><tr><th>名称</th><th>类型</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>
@@ -44,7 +44,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="4">暂无楼栋，请先新增。</td></tr>
+        <tr><td colspan="4">暂无报修地点，请先新增。</td></tr>
       {% endfor %}
     </tbody>
   </table>

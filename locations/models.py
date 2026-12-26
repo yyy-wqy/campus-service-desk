@@ -7,12 +7,20 @@ class BuildingTypeChangeConflict(ValidationError):
     """楼栋仍有住宿档案时不能改成教学楼（并发下的最终保护）。"""
 
 
-# 建筑楼栋模型（区分宿舍楼 / 教学楼）
+# 沿用工单的 building 外键和类型快照，住宿档案只能关联 dorm。
 class Building(models.Model):
     BUILDING_TYPE_CHOICES = [
         ("dorm", "宿舍楼"),
         ("teach", "教学楼"),
+        ("culture", "图文与文化场馆"),
+        ("dining", "食堂"),
+        ("service", "校园服务"),
+        ("sports", "体育设施"),
+        ("outdoor", "广场与室外设施"),
+        ("gate", "校门"),
+        ("road", "校内道路"),
     ]
+    OUTDOOR_TYPES = ("outdoor", "gate", "road")
     name = models.CharField(max_length=100, verbose_name="楼栋名称")
     building_type = models.CharField(max_length=10, choices=BUILDING_TYPE_CHOICES, verbose_name="建筑类型")
     is_active = models.BooleanField(default=True, verbose_name="是否启用")
