@@ -7,6 +7,9 @@ from .roster_services import duplicate_roster_errors, validate_roster_raw
 
 
 class StudentRosterEntryForm(forms.ModelForm):
+    version = forms.CharField(
+        required=False, widget=forms.HiddenInput, label="版本",
+    )
     student_number = forms.RegexField(
         label="学号", regex=r"\A[0-9]{12}\Z", strip=True,
         error_messages=dict.fromkeys(
@@ -37,6 +40,12 @@ class StudentRosterEntryForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.original_student_number = self.instance.student_number if self.instance.pk else None
         self.fields["active"].help_text = "停用或待复核的名单不能获取验证码和注册学生账号。"
+        if self.instance.pk:
+            self.fields["version"].required = True
+            if not self.is_bound:
+                # The edit page carries the version it was rendered from.
+                # A POST from an old page fails the transaction-time check.
+                self.initial["version"] = self.instance.updated_at.isoformat()
 
     def clean_student_number(self):
         number = self.cleaned_data["student_number"]

@@ -106,7 +106,10 @@ def duplicate_roster_errors(cleaned, *, exclude_pk=None):
             errors["reserved_email"] = "该预留邮箱已被其他名单条目使用。"
         users = User.objects.filter(email__iexact=email)
         if number:
-            users = users.exclude(username=number)
+            # Only an existing student account whose login name matches the
+            # roster owner may share that owner's reserved email. A teacher
+            # or other role with the same username is still a conflict.
+            users = users.exclude(username=number, role=User.Role.STUDENT)
         if users.exists():
             errors["reserved_email"] = "该预留邮箱已被其他账号使用。"
     return errors
@@ -301,8 +304,10 @@ def import_roster_workbook(actor, uploaded_file):
             for entry in existing_entries.values() if entry.reserved_email
         }
         user_emails = {
-            email.lower(): username
-            for username, email in User.objects.exclude(email="").values_list("username", "email")
+            email.lower(): (username, role)
+            for username, email, role in User.objects.exclude(email="").values_list(
+                "username", "email", "role",
+            )
         }
         seen_numbers, seen_emails = {}, {}
         errors = []
@@ -334,8 +339,10 @@ def import_roster_workbook(actor, uploaded_file):
                 if owner is not None and owner != number:
                     row_errors["reserved_email"] = "该预留邮箱已被其他名单条目使用。"
                 user_owner = user_emails.get(email)
-                if user_owner is not None and user_owner != number:
-                    row_errors["reserved_email"] = "该预留邮箱已被其他账号使用。"
+                if user_owner is not None:
+                    owner_username, owner_role = user_owner
+                    if owner_username != number or owner_role != User.Role.STUDENT:
+                        row_errors["reserved_email"] = "该预留邮箱已被其他账号使用。"
             if row_errors:
                 error_count += 1
                 errors.append({

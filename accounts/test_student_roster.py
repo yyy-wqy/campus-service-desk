@@ -8,7 +8,6 @@ from django.urls import reverse
 from openpyxl import Workbook, load_workbook
 
 from .models import RosterImportBatch, StudentRosterAudit, StudentRosterEntry, User
-from .roster_forms import StudentRosterEntryForm
 from .roster_services import (
     ROSTER_FIELDS,
     ROSTER_HEADERS,
@@ -147,9 +146,13 @@ class StudentRosterAdminTests(TestCase):
         self.assertEqual(StudentRosterEntry.objects.count(), 1)
 
         edit_url = reverse("accounts:student_roster_edit", args=[entry.pk])
+        edit_page = self.client.get(edit_url)
+        posted_version = edit_page.context["form"]["version"].value()
+        self.assertTrue(posted_version)
         response = self.client.post(edit_url, {
             **data, "name": "手工甲更正", "college": "更正学院",
             "reserved_email": " corrected@example.invalid ",
+            "version": posted_version,
         })
         self.assertRedirects(response, reverse("accounts:student_roster_detail", args=[entry.pk]))
         entry.refresh_from_db()
@@ -164,6 +167,7 @@ class StudentRosterAdminTests(TestCase):
         response = self.client.post(edit_url, {
             **data, "name": "手工甲更正", "college": "更正学院",
             "reserved_email": reserved_conflict.reserved_email,
+            "version": entry.updated_at.isoformat(),
         })
         self.assertEqual(response.status_code, 200)
         self.assertIn("reserved_email", response.context["form"].errors)
@@ -177,7 +181,7 @@ class StudentRosterAdminTests(TestCase):
         self.login_admin()
         response = self.client.post(reverse("accounts:student_roster_edit", args=[entry.pk]), {
             "student_number": "000000000024", "name": "已注册学生",
-            "active": "on",
+            "active": "on", "version": entry.updated_at.isoformat(),
         })
         self.assertEqual(response.status_code, 200)
         self.assertIn("student_number", response.context["form"].errors)
@@ -273,21 +277,20 @@ class StudentRosterAdminTests(TestCase):
     def test_manual_edit_rejects_stale_form_after_concurrent_review_or_deactivation(self):
         entry = StudentRosterEntry.objects.create(student_number="000000000071", name="原姓名")
         self.login_admin()
-        original_clean = StudentRosterEntryForm.clean
+        edit_url = reverse("accounts:student_roster_edit", args=[entry.pk])
+        page = self.client.get(edit_url)
+        posted_version = page.context["form"]["version"].value()
+        self.assertTrue(posted_version)
 
-        def clean_and_mark(form):
-            result = original_clean(form)
-            StudentRosterEntry.objects.filter(pk=entry.pk).update(
-                active=False, review_required=True, review_reason="并发登记",
-                updated_at=entry.updated_at + timedelta(seconds=1),
-            )
-            return result
-
-        with patch.object(StudentRosterEntryForm, "clean", clean_and_mark):
-            response = self.client.post(
-                reverse("accounts:student_roster_edit", args=[entry.pk]),
-                {"student_number": entry.student_number, "name": "编辑姓名", "active": "on"},
-            )
+        # Another administrator deactivates the entry after this page was opened.
+        StudentRosterEntry.objects.filter(pk=entry.pk).update(
+            active=False, review_required=True, review_reason="并发登记",
+            updated_at=entry.updated_at + timedelta(seconds=1),
+        )
+        response = self.client.post(edit_url, {
+            "student_number": entry.student_number, "name": "编辑姓名",
+            "active": "on", "version": posted_version,
+        })
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "已被其他操作修改")
         entry.refresh_from_db()
@@ -378,7 +381,10 @@ class StudentRosterAdminTests(TestCase):
         self.login_admin()
         response = self.client.post(
             reverse("accounts:student_roster_edit", args=[entry.pk]),
-            {"student_number": "000000000079", "name": "冲突学生", "active": "on"},
+            {
+                "student_number": "000000000079", "name": "冲突学生", "active": "on",
+                "version": entry.updated_at.isoformat(),
+            },
         )
         self.assertRedirects(response, reverse("accounts:student_roster_detail", args=[entry.pk]))
         entry.refresh_from_db()
@@ -387,6 +393,94 @@ class StudentRosterAdminTests(TestCase):
         self.assertTrue(StudentRosterAudit.objects.filter(
             entry=entry, action="update", detail__contains="学号",
         ).exists())
+
+    def test_teacher_with_matching_username_cannot_own_student_reserved_email(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000080", name="冲突学生")
+        teacher = User.objects.create_user(
+            username=entry.student_number, password=PASSWORD, role="teacher",
+            email="teacher-owned@example.invalid", approval_status="approved",
+        )
+        self.login_admin()
+        response = self.client.post(
+            reverse("accounts:student_roster_edit", args=[entry.pk]),
+            {
+                "student_number": entry.student_number, "name": entry.name,
+                "reserved_email": teacher.email, "active": "on",
+                "version": entry.updated_at.isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("reserved_email", response.context["form"].errors)
+        entry.refresh_from_db()
+        self.assertEqual(entry.reserved_email, "")
+        self.assertFalse(StudentRosterAudit.objects.filter(entry=entry, action="update").exists())
+
+    def test_matching_student_account_may_use_own_reserved_email(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000081", name="本人学生")
+        student = User.objects.create_user(
+            username=entry.student_number, password=PASSWORD, role="student",
+            email="own-reserved@example.invalid", approval_status="approved",
+        )
+        self.login_admin()
+        response = self.client.post(
+            reverse("accounts:student_roster_edit", args=[entry.pk]),
+            {
+                "student_number": entry.student_number, "name": entry.name,
+                "reserved_email": student.email, "active": "on",
+                "version": entry.updated_at.isoformat(),
+            },
+        )
+        self.assertRedirects(response, reverse("accounts:student_roster_detail", args=[entry.pk]))
+        entry.refresh_from_db()
+        self.assertEqual(entry.reserved_email, "own-reserved@example.invalid")
+
+    def test_import_reserved_email_exception_requires_matching_student_account(self):
+        number = "000000000082"
+        email = "same-username@example.invalid"
+        user = User.objects.create_user(
+            username=number, password=PASSWORD, role="teacher",
+            email=email, approval_status="approved",
+        )
+        self.login_admin()
+        self.client.post(reverse("accounts:student_roster_import"), {
+            "file": roster_upload([(number, "学生甲", "", "", "", "", email)]),
+        })
+        first = RosterImportBatch.objects.order_by("pk").first()
+        self.assertEqual((first.created_count, first.error_count), (0, 1))
+        self.assertIn("该预留邮箱已被其他账号使用", first.errors[0]["message"])
+        self.assertFalse(StudentRosterEntry.objects.filter(student_number=number).exists())
+
+        User.objects.filter(pk=user.pk).update(role=User.Role.STUDENT)
+        self.client.post(reverse("accounts:student_roster_import"), {
+            "file": roster_upload([(number, "学生甲", "", "", "", "", email)]),
+        })
+        second = RosterImportBatch.objects.order_by("-pk").first()
+        self.assertEqual((second.created_count, second.error_count), (1, 0))
+        self.assertEqual(
+            StudentRosterEntry.objects.get(student_number=number).reserved_email, email,
+        )
+
+    def test_edit_without_page_version_is_rejected(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000083", name="版本学生")
+        self.login_admin()
+        for version in (None, "not-a-date", "2026-12-26T00:00:00"):
+            with self.subTest(version=version):
+                data = {
+                    "student_number": entry.student_number, "name": "改名尝试",
+                    "active": "on",
+                }
+                if version is not None:
+                    data["version"] = version
+                response = self.client.post(
+                    reverse("accounts:student_roster_edit", args=[entry.pk]), data,
+                )
+                self.assertEqual(response.status_code, 200)
+                if version is None:
+                    self.assertIn("version", response.context["form"].errors)
+                else:
+                    self.assertContains(response, "已被其他操作修改")
+                entry.refresh_from_db()
+                self.assertEqual(entry.name, "版本学生")
 
     def test_roster_admin_actions_require_csrf(self):
         entry = StudentRosterEntry.objects.create(student_number="000000000051", name="CSRF 学生")

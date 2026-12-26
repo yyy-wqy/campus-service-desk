@@ -6,6 +6,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .models import RosterImportBatch, StudentRosterEntry, User
@@ -158,14 +160,24 @@ def roster_create(request):
 def roster_edit(request, pk):
     _require_admin(request)
     entry = get_object_or_404(StudentRosterEntry, pk=pk)
-    old_updated_at = entry.updated_at
     old_values = _entry_values(entry)
     form = StudentRosterEntryForm(request.POST or None, instance=entry)
     if request.method == "POST" and form.is_valid():
+        posted_version = form.cleaned_data.get("version") or ""
+        try:
+            posted_updated_at = parse_datetime(posted_version)
+        except (TypeError, ValueError):
+            posted_updated_at = None
         saved = False
         with transaction.atomic():
             current = StudentRosterEntry.objects.select_for_update().get(pk=pk)
-            if current.updated_at != old_updated_at:
+            if (
+                posted_updated_at is None
+                or timezone.is_naive(posted_updated_at)
+                or current.updated_at != posted_updated_at
+            ):
+                # Compare with the version the edit page was rendered from,
+                # not with a timestamp read just now inside this POST.
                 form.add_error(None, "名单条目已被其他操作修改，请刷新后重试。")
             else:
                 save_manual_roster_entry(
