@@ -1,11 +1,14 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
+from django.utils import timezone
 
 from locations.models import Building, FaultCategory
 
-from .models import Ticket
+from .models import ExportAudit, StatisticsExport, Ticket
 from .cancellations import review_cancellation, submit_cancellation
 from .services import accept_and_assign_ticket
 from .tests import TicketFixtureMixin
@@ -102,3 +105,58 @@ class DepartmentQueueMigrationTests(TicketFixtureMixin, TransactionTestCase):
         MigrationExecutor(connection).migrate([self.before])
         self.assertEqual(historical.objects.get(pk=queued.pk).status, Ticket.Status.CANCELLED)
         self.assertEqual(list(existing.history.order_by("pk").values_list("pk", flat=True)), history)
+
+
+class StatisticsExportMigrationTests(TransactionTestCase):
+    before = ("tickets", "0009_maintenance_recommendations")
+    after = ("tickets", "0010_statistics_exports")
+
+    def test_upgrade_rollback_and_reupgrade_recreate_usable_export_tables(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+        export_table = StatisticsExport._meta.db_table
+        audit_table = ExportAudit._meta.db_table
+        executor.migrate([self.before])
+        tables = set(connection.introspection.table_names())
+        self.assertNotIn(export_table, tables)
+        self.assertNotIn(audit_table, tables)
+
+        reporter = get_user_model().objects.create_user(
+            username="statistics-migration-owner", password="test-password",
+            role="admin", approval_status="approved",
+        )
+        executor = MigrationExecutor(connection)
+        executor.migrate([self.after])
+        tables = set(connection.introspection.table_names())
+        self.assertIn(export_table, tables)
+        self.assertIn(audit_table, tables)
+        state = executor.loader.project_state([self.after])
+        Export = state.apps.get_model("tickets", "StatisticsExport")
+        Audit = state.apps.get_model("tickets", "ExportAudit")
+        export = Export.objects.create(
+            owner_id=reporter.pk, filters={"start_date": "2026-12-26"},
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        Audit.objects.create(
+            actor_id=reporter.pk, action="generate", result="ready",
+            export_id_requested=export.pk, filters={"snapshot_at": "2026-12-26T00:00:00+00:00"},
+        )
+        self.assertEqual(Audit.objects.get().export_id_requested, export.pk)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Export.objects.create(
+                owner_id=reporter.pk, filters={},
+                expires_at=timezone.now() + timedelta(hours=1),
+            )
+
+        MigrationExecutor(connection).migrate([self.before])
+        tables = set(connection.introspection.table_names())
+        self.assertNotIn(export_table, tables)
+        self.assertNotIn(audit_table, tables)
+        MigrationExecutor(connection).migrate([self.after])
+        tables = set(connection.introspection.table_names())
+        self.assertIn(export_table, tables)
+        self.assertIn(audit_table, tables)
+        state = MigrationExecutor(connection).loader.project_state([self.after])
+        self.assertEqual(state.apps.get_model("tickets", "StatisticsExport").objects.count(), 0)
+        self.assertEqual(state.apps.get_model("tickets", "ExportAudit").objects.count(), 0)

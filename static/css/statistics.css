@@ -1,4 +1,6 @@
 .statistics-filter { margin: 24px 0; }
+.statistics-export-actions { margin: 16px 0; }
+.statistics-export-actions button[disabled] { opacity: .55; cursor: not-allowed; }
 .statistics-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin: 20px 0; }
 .statistics-cards h2 { font-size: 16px; margin: 0 0 12px; }
 .statistics-cards strong { font-size: 32px; }

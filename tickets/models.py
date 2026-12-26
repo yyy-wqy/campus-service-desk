@@ -534,3 +534,25 @@ class RecommendationSnapshot(models.Model):
     candidates = models.JSONField(default=list)
     explanation = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StatisticsExport(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    filters = models.JSONField()
+    state = models.CharField(max_length=12, default="running")
+    payload = models.BinaryField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner"], condition=models.Q(state="running"),
+                                               name="one_active_statistics_export")]
+
+
+class ExportAudit(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    export_id_requested = models.PositiveBigIntegerField(null=True)
+    action = models.CharField(max_length=12)
+    result = models.CharField(max_length=100)
+    filters = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)

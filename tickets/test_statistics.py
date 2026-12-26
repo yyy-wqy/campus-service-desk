@@ -5,6 +5,7 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from locations.models import Building, FaultCategory
@@ -105,3 +106,64 @@ class StatisticsTests(TicketFixtureMixin, TestCase):
         self.assertEqual(result["statuses"][0]["count"], 1)
         newer = ticket_statistics()
         self.assertEqual(next(x["count"] for x in newer["statuses"] if x["code"] == "cancelled"), 1)
+
+    def test_partial_duration_history_discloses_missing_count_without_a_false_average(self):
+        self.create_valid_ticket()
+        completed_without_events = self.create_valid_ticket()
+        Ticket.objects.filter(pk=completed_without_events.pk).update(
+            status="completed", current_assignee=self.maintenance)
+        result = ticket_statistics()
+        self.assertEqual(result["completion"], "50.00%")
+        self.assertEqual(result["hours"], "暂无数据")
+        self.assertEqual(result["duration_missing"], 1)
+        self.client.force_login(self.admin)
+        response = self.client.get(self.url, {"start_date": timezone.localdate().isoformat(),
+                                              "end_date": timezone.localdate().isoformat()})
+        self.assertContains(response, "1 单已完成工单缺少首次开始或最后维修结果记录，暂无法计算平均维修时长。")
+
+    def test_worker_groups_include_name_and_identifier_and_keep_unassigned_separate(self):
+        named = self.create_valid_ticket()
+        same_name = self.create_valid_ticket()
+        unassigned = Ticket.objects.get(pk=self.create_valid_ticket().pk)
+        User.objects.filter(pk__in=[self.maintenance.pk, self.other_maintenance.pk]).update(real_name="同名维修员")
+        Ticket.objects.filter(pk=named.pk).update(
+            status="pending_work", current_assignee=self.maintenance, department=self.department)
+        Ticket.objects.filter(pk=same_name.pk).update(
+            status="pending_work", current_assignee=self.other_maintenance, department=self.department)
+        workers = ticket_statistics()["workers"]
+        self.assertCountEqual(workers, [
+            {"name": f"同名维修员（#{self.maintenance.pk}）", "count": 1},
+            {"name": f"同名维修员（#{self.other_maintenance.pk}）", "count": 1},
+            {"name": "未分派", "count": 1},
+        ])
+        User.objects.filter(pk=self.maintenance.pk).update(real_name="")
+        renamed = ticket_statistics()["workers"]
+        self.assertIn({"name": f"{self.maintenance.username}（#{self.maintenance.pk}）", "count": 1}, renamed)
+        self.assertEqual(unassigned.status, "pending_acceptance")
+
+    def test_page_export_control_matches_missing_and_length_range_rules(self):
+        self.client.force_login(self.admin)
+        export_url = reverse("core:statistics_export")
+        for params in ({"start_date": "2026-01-01", "end_date": "2026-01-01"},
+                       {"start_date": "2026-01-01", "end_date": "2026-01-31"}):
+            with self.subTest(params=params):
+                response = self.client.get(self.url, params)
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNone(response.context["export_error"])
+                self.assertContains(response, f'<form method="post" action="{export_url}">')
+                self.assertNotContains(response, "statistics-export-reason")
+        for params, reason in (
+            ({}, "缺少开始日期或结束日期，导出需同时选择起止日期。"),
+            ({"start_date": "2026-01-01"}, "缺少开始日期或结束日期，导出需同时选择起止日期。"),
+            ({"end_date": "2026-01-31"}, "缺少开始日期或结束日期，导出需同时选择起止日期。"),
+            ({"start_date": "2026-01-01", "end_date": "2026-02-01"},
+             "所选范围超过 31 个自然日，无法导出，请缩小范围后重新查询。"),
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(self.url, params)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["export_error"], reason)
+                self.assertContains(response, "statistics-export-actions")
+                self.assertContains(response, 'type="button" disabled aria-describedby="statistics-export-reason">导出当前范围 CSV</button>')
+                self.assertContains(response, reason)
+                self.assertNotContains(response, f'<form method="post" action="{export_url}">')
