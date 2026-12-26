@@ -1,8 +1,10 @@
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Q
+from django.db.models import CharField, Count, F, OuterRef, Q, Subquery
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast
 
 from accounts.models import MaintenanceMaterial
-from .models import DispatchRule, RecommendationSnapshot, Ticket
+from .models import DispatchRule, RecommendationSnapshot, Ticket, TicketHistory
 
 
 def current_rule(ticket):
@@ -20,11 +22,41 @@ def matching_workers(workers, rule):
             pk__in=structured.values("application__worker_id")
         ) | workers.filter(pk__in=eligible.values("application__worker_id"))
     materials = eligible.filter(qualification_code=rule.code, skills__icontains=rule.skill)
+    # Department-only transfers retaining the same worker are not new assignments.
+    assignments = TicketHistory.objects.annotate(
+        assignee=KT("metadata__assignee_id"), previous=KT("metadata__previous_assignee_id"),
+    ).filter(assignee=Cast(OuterRef("pk"), CharField())).filter(
+        Q(event_type=TicketHistory.EventType.ASSIGNED)
+        | (Q(event_type=TicketHistory.EventType.TRANSFERRED)
+           & (Q(previous__isnull=True) | ~Q(previous=F("assignee"))))
+    ).order_by("-created_at", "-pk")
     return workers.filter(pk__in=materials.values("application__worker_id")).annotate(
         active_load=Count("assigned_tickets", distinct=True, filter=Q(
-            assigned_tickets__status__in=[Ticket.Status.PENDING_WORK, Ticket.Status.IN_PROGRESS]
-        ))
-    ).order_by("active_load", "pk")
+            assigned_tickets__status__in=[Ticket.Status.PENDING_WORK, Ticket.Status.IN_PROGRESS,
+                                         Ticket.Status.PENDING_CONFIRMATION]
+        )),
+        last_assignment=Subquery(assignments.values("created_at")[:1]),
+    ).order_by("active_load", F("last_assignment").asc(nulls_first=True), "pk")
+
+
+def empty_pool_explanation(department, workers, rule):
+    total = department.members.count()
+    if not total:
+        return "该部门尚无维修人员。"
+    approved = workers.count()
+    available = workers.exclude(workeravailability__accepting=False)
+    available_count = available.count()
+    eligible = MaintenanceMaterial.objects.eligible_for_recommendation().filter(
+        qualification_code=rule.code
+    )
+    certified = available.filter(pk__in=eligible.values("application__worker_id")).count()
+    reasons = (
+        ("账号、部门或审核状态不符合", total - approved),
+        ("暂停接单", approved - available_count),
+        ("缺少当前有效的所需资质（含过期或已撤销）", available_count - certified),
+        ("有效资质的技能不匹配", certified),
+    )
+    return "；".join(f"{label}：{number} 人" for label, number in reasons if number)
 
 
 def record_recommendation(ticket, department, actor):
@@ -33,12 +65,14 @@ def record_recommendation(ticket, department, actor):
     rule = current_rule(ticket)
     rows = []
     if rule:
-        explanation = f"规则 #{rule.pk}：{rule.get_code_display()}，技能包含「{rule.skill}」。仅列出本部门可接单、审核及资质有效的人员；按待处理和处理中工单总数升序，同负载按人员编号排序。"
-        for worker in matching_workers(assignable_workers(department), rule):
+        explanation = f"规则 #{rule.pk}：{rule.get_code_display()}，技能包含「{rule.skill}」。仅列出本部门可接单、审核及资质有效的人员；按全校待处理、处理中及待报修人确认工单总数升序。同负载时未接过单者优先，再按最后有效派单时间、人员编号升序。"
+        workers = assignable_workers(department)
+        for worker in matching_workers(workers, rule):
             rows.append({"id": worker.pk, "name": worker.real_name or worker.username,
-                         "load": worker.active_load})
+                         "load": worker.active_load,
+                         "last_assignment": worker.last_assignment.isoformat() if worker.last_assignment else None})
         if not rows:
-            explanation += " 无匹配人员，请保留人工队列。"
+            explanation += f" 无匹配人员，请保留人工队列。{empty_pool_explanation(department, workers, rule)}"
     else:
         explanation = "本类别尚未配置资质规则，请人工核查并安排。"
     return RecommendationSnapshot.objects.create(

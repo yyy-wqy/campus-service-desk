@@ -104,3 +104,49 @@ class RecommendationTests(TicketFixtureMixin, TestCase):
         self.assertEqual(metadata["rule_version"], self.rule.pk)
         self.assertEqual(metadata["selection_reason"], "需要延续现场处理")
         self.assertEqual(metadata["recommendation_id"], result.recommendations.get().pk)
+
+    def test_confirmation_counts_toward_load(self):
+        assigned = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin,
+                                            worker=self.maintenance)
+        Ticket.objects.filter(pk=assigned.pk).update(status=Ticket.Status.PENDING_CONFIRMATION)
+        self.assertEqual([(r["id"], r["load"]) for r in self.recommend().candidates],
+                         [(self.other_maintenance.pk, 0), (self.maintenance.pk, 1)])
+
+    def test_effective_assignment_history_breaks_load_ties(self):
+        a, b = self.maintenance, self.other_maintenance
+        first = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin, worker=a)
+        Ticket.objects.filter(pk=first.pk).update(status=Ticket.Status.COMPLETED)
+        rows = self.recommend().candidates
+        self.assertEqual([r["id"] for r in rows], [b.pk, a.pk])
+        self.assertIsNone(rows[0]["last_assignment"])
+        queued = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin, worker=None)
+        moved = transfer_ticket(ticket_id=queued.pk, actor=self.admin, worker=b, reason="转派",
+                                version=queued.repair_version)
+        Ticket.objects.filter(pk=moved.pk).update(status=Ticket.Status.COMPLETED)
+        rows = self.recommend().candidates
+        self.assertEqual([r["id"] for r in rows], [a.pk, b.pk])
+        self.assertLess(rows[0]["last_assignment"], rows[1]["last_assignment"])
+
+        # A department-only change for A must not move A behind B.
+        Ticket.objects.filter(pk=first.pk).update(status=Ticket.Status.PENDING_WORK)
+        other = MaintenanceDepartment.objects.create(name="协作部门")
+        other.members.add(a)
+        transfer_ticket(ticket_id=first.pk, actor=self.admin, worker=a, department=other,
+                        reason="部门调整", version=first.repair_version)
+        Ticket.objects.filter(pk=first.pk).update(status=Ticket.Status.COMPLETED)
+        self.assertEqual(self.recommend().candidates, rows)
+
+    def test_zero_candidate_reasons_are_saved_and_rendered(self):
+        for worker in (self.maintenance, self.other_maintenance):
+            WorkerAvailability.objects.create(worker=worker, accepting=False)
+        paused = self.recommend()
+        WorkerAvailability.objects.update(accepting=True)
+        MaintenanceMaterial.objects.update(expires_on=timezone.localdate() - timedelta(days=1))
+        expired = self.recommend()
+        self.assertEqual(paused.candidates, expired.candidates)
+        self.assertEqual(expired.candidates, [])
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("tickets:detail", args=[self.ticket.pk]))
+        self.assertContains(response, "暂停接单：2 人")
+        self.assertContains(response, "缺少当前有效的所需资质（含过期或已撤销）：2 人")
+        self.assertNotIn("暂停接单", expired.explanation)
