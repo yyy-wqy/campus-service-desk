@@ -4,6 +4,12 @@
 
 第一版聚焦**宿舍楼与教学楼设施报修**，采用 Django 开发。项目仍在迭代，功能交付情况请查看 [Issues](https://github.com/yyy-wqy/campus-service-desk/issues) 和 [Pull Requests](https://github.com/yyy-wqy/campus-service-desk/pulls)。
 
+## P2 交付与验收
+
+P2 增加学院名单和学生邮箱核验、维修资质人工审核、部门协作、人员推荐、可接管的自动派单、业务邮件与统计汇总导出。自动派单及普通业务邮件默认关闭。
+
+查看[分角色使用手册](docs/p2-user-guide.md)、[部署及复现步骤](docs/operations.md#p2-联合验收复现)和[任务 44 联合验收报告](docs/issue-70-p2-acceptance.md)。本地模拟邮箱不能向真实地址发送验证码，正式开放注册前需配置名单和邮件服务。
+
 ## 功能概览
 
 以下是项目第一版的功能范围，具体交付进度见 GitHub Issues。

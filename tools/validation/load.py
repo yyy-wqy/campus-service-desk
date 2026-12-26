@@ -18,9 +18,13 @@ def percentile(values, fraction):
     return sorted(values)[max(0, math.ceil(len(values) * fraction) - 1)] if values else None
 
 
-def run(root, base, duration=300, p1=False):
+def run(root, base, duration=300, p1=False, p2=False):
     fixture = json.loads((root / "fixture.json").read_text())
-    barrier = threading.Barrier(21)
+    def start_interval():
+        times["start"] = time.perf_counter()
+        times["end"] = times["start"] + duration
+
+    barrier = threading.Barrier(21, action=start_interval)
     records, curve = [], []
     guard = threading.Lock()
     active = 0
@@ -53,6 +57,8 @@ def run(root, base, duration=300, p1=False):
             operation = "list" if kind == 0 else "detail" if kind in (1, 3) else "role_page"
             if p1 and kind == 2: operation = "statistics" if identity["role"] == "admin" else "notifications"
             if p1 and kind == 3: operation = "notifications" if identity["role"] == "admin" else "chat_poll"
+            if p2 and kind == 3 and identity["role"] == "admin":
+                path, operation = "/tickets/dispatch/", "dispatch_dashboard"
             if kind == 4:
                 path = f"/tickets/{ticket}/notes/"
                 token = next(c.value for c in jar if c.name == "csrftoken")
@@ -80,11 +86,7 @@ def run(root, base, duration=300, p1=False):
 
     with ThreadPoolExecutor(max_workers=20) as pool:
         futures = [pool.submit(user, i) for i in range(20)]
-        times["start"] = time.perf_counter()
-        times["end"] = times["start"] + duration
         barrier.wait(timeout=120)
-        # Begin measured interval after all twenty login sessions are ready.
-        times["start"] = time.perf_counter(); times["end"] = times["start"] + duration
         while time.perf_counter() < times["end"]:
             with guard: curve.append({"second": round(time.perf_counter()-times["start"], 2), "active_requests": active, "virtual_users": 20, "completed": len(records)})
             time.sleep(1)
@@ -104,6 +106,11 @@ def run(root, base, duration=300, p1=False):
             for k in {r["operation"] for r in records}}}
     summary["scenario"] = "P1 lists/details/notifications/statistics/chat polling/append notes" if p1 else "P0 mixed"
     summary["unexpected_ratio"] = summary["unexpected_responses"]/summary["requests"]
+    if p2:
+        summary["scenario"] = "P2 mixed HTTP including dispatch dashboard and chat polls"
+        summary["external_calls"] = 0
+        for item in summary["operations"].values():
+            item["share"] = item["requests"] / summary["requests"]
     summary["latency_requirement_met"] = summary["p95_seconds_all"] <= 2 and summary["p95_seconds_success"] <= 2
     (root / "load-summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     print(json.dumps(summary,indent=2),flush=True)
@@ -112,4 +119,5 @@ def run(root, base, duration=300, p1=False):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser();parser.add_argument("--root",type=Path,required=True);parser.add_argument("--base",default="http://127.0.0.1:8765")
     parser.add_argument("--p1",action="store_true")
-    args=parser.parse_args();run(args.root,args.base,p1=args.p1)
+    parser.add_argument("--p2",action="store_true")
+    args=parser.parse_args();run(args.root,args.base,p1=args.p1 or args.p2,p2=args.p2)

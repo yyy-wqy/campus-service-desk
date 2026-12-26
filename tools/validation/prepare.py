@@ -17,7 +17,7 @@ from locations.models import Building, FaultCategory, MaintenanceDepartment
 from tickets.services import accept_and_assign_ticket, create_ticket
 
 
-def prepare():
+def prepare(*, ticket_count=200):
     root = private_directory(settings.VALIDATION_ROOT)
     if Path(settings.DATABASES["default"]["NAME"]).exists():
         raise ValueError("Validation directory already contains a database")
@@ -48,7 +48,7 @@ def prepare():
     department.members.add(*users[10:15])
     category = FaultCategory.objects.create(name="验收灯具", suggested_department=department)
     tickets = []
-    for index in range(200):
+    for index in range(ticket_count):
         ticket = create_ticket(reporter=users[index % 10], building=building, fault_category=category,
             title=f"验收工单{index}", description="灯具无法点亮", location_kind="room", room_number="A101")
         ticket = accept_and_assign_ticket(ticket=ticket, actor=users[15], worker=users[10 + index % 5])

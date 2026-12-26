@@ -1,0 +1,55 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "",
+  "logical_cpus": 20,
+  "duration_seconds": 300,
+  "virtual_users": 20,
+  "think_seconds": 0.25,
+  "seed_users": 20,
+  "seed_tickets": 200,
+  "requests": 11835,
+  "unexpected_responses": 0,
+  "p95_seconds_all": 0.618487,
+  "p95_seconds_success": 0.618487,
+  "operations": {
+    "notifications": {
+      "requests": 1816,
+      "p95_seconds": 0.257795,
+      "share": 0.1534431770173215
+    },
+    "statistics": {
+      "requests": 551,
+      "p95_seconds": 0.325692,
+      "share": 0.0465568229826785
+    },
+    "list": {
+      "requests": 2375,
+      "p95_seconds": 0.301939,
+      "share": 0.2006759611322349
+    },
+    "append_note": {
+      "requests": 2360,
+      "p95_seconds": 0.789043,
+      "share": 0.19940853400929445
+    },
+    "dispatch_dashboard": {
+      "requests": 551,
+      "p95_seconds": 0.236118,
+      "share": 0.0465568229826785
+    },
+    "detail": {
+      "requests": 2369,
+      "p95_seconds": 0.520648,
+      "share": 0.20016899028305873
+    },
+    "chat_poll": {
+      "requests": 1813,
+      "p95_seconds": 0.304465,
+      "share": 0.1531896915927334
+    }
+  },
+  "scenario": "P2 mixed HTTP including dispatch dashboard and chat polls",
+  "unexpected_ratio": 0.0,
+  "external_calls": 0,
+  "latency_requirement_met": true
+}
