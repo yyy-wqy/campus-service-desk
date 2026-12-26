@@ -14,8 +14,7 @@ from .tests import TicketFixtureMixin
 from .transfer_services import assign_queued_ticket, transfer_ticket
 
 
-@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
-class RecommendationTests(TicketFixtureMixin, TestCase):
+class RecommendationFixtureMixin(TicketFixtureMixin):
     def setUp(self):
         self.ticket = self.create_valid_ticket()
         self.rule = DispatchRule.objects.create(category=self.category, skill="线路",
@@ -34,6 +33,9 @@ class RecommendationTests(TicketFixtureMixin, TestCase):
             review.materials.add(material)
             self.materials[worker.pk] = material
 
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class RecommendationTests(RecommendationFixtureMixin, TestCase):
     def recommend(self):
         return record_recommendation(self.ticket, self.department, self.admin)
 

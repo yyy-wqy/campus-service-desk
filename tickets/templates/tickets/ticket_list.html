@@ -10,6 +10,7 @@
       <p>这里只显示当前账号有权查看的工单。</p>
     </div>
     {% if user.role == 'student' or user.role == 'teacher' %}<a class="button button-primary" href="{% url 'tickets:create' %}">提交报修</a>{% endif %}
+    {% if user.role == 'admin' %}<a class="button button-secondary" href="{% url 'tickets:dispatch' %}">自动派单</a>{% endif %}
   </section>
 
   <section class="surface-card">

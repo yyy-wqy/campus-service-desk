@@ -178,8 +178,13 @@ def ticket_detail_context(
         "can_add_note": can_add_ticket_note(user, ticket),
     }
     if can_manage_ticket(user):
+        from .auto_dispatch import queue_state
+        eligible, hold = queue_state(ticket)
         context.update(
             {
+                "dispatch_eligible": eligible,
+                "dispatch_hold": hold,
+                "dispatch_history": ticket.dispatch_records.select_related("actor").order_by("-pk"),
                 "recommendation_history": ticket.recommendations.select_related("department").order_by("-pk"),
                 "can_transfer": can_transfer_ticket(user, ticket),
                 "transfer_form": TicketTransferForm(ticket=ticket, auto_id="transfer_%s"),

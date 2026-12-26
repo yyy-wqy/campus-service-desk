@@ -59,7 +59,7 @@ def empty_pool_explanation(department, workers, rule):
     return "；".join(f"{label}：{number} 人" for label, number in reasons if number)
 
 
-def record_recommendation(ticket, department, actor):
+def build_recommendation(ticket, department, actor):
     from .workflow_forms import assignable_workers
 
     rule = current_rule(ticket)
@@ -75,15 +75,28 @@ def record_recommendation(ticket, department, actor):
             explanation += f" 无匹配人员，请保留人工队列。{empty_pool_explanation(department, workers, rule)}"
     else:
         explanation = "本类别尚未配置资质规则，请人工核查并安排。"
-    return RecommendationSnapshot.objects.create(
+    return RecommendationSnapshot(
         ticket=ticket, actor=actor, department=department, rule=rule,
         explanation=explanation, candidates=rows,
     )
 
-def assignment_basis(ticket, department, actor, worker, reason):
-    if not worker or not current_rule(ticket):
+
+def record_recommendation(ticket, department, actor):
+    snapshot = build_recommendation(ticket, department, actor)
+    snapshot.save()
+    return snapshot
+
+
+def assignment_basis(ticket, department, actor, worker, reason, *, snapshot=None):
+    if not worker:
         return {}
-    snapshot = record_recommendation(ticket, department, actor)
+    rule = current_rule(ticket)
+    if snapshot is not None and (not rule or rule.pk != snapshot.rule_id):
+        raise ValidationError("推荐规则已变化，请重新核查。")
+    if not rule:
+        return {}
+    if snapshot is None:
+        snapshot = record_recommendation(ticket, department, actor)
     choice = next((row for row in snapshot.candidates if row["id"] == worker.pk), None)
     if choice is None:
         raise ValidationError({"worker": "当前推荐规则下，此人员已不可选。"})

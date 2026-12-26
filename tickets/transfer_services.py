@@ -75,22 +75,32 @@ def transfer_ticket(*, ticket_id, actor, worker, reason, version, department=Non
     return _run_ticket_operation(operation)
 
 
+def _assign_locked_queue_ticket(ticket, actor, worker, version, selection_reason, *, snapshot=None):
+    """Shared commit gate. Caller holds the workflow lock and transaction."""
+    manager = _current_manager(actor)
+    require_repair_unfrozen(ticket)
+    _check_version(ticket, version)
+    if not ticket.awaiting_assignment:
+        raise RepairConflict("此工单已不在待分派队列，请刷新页面。")
+    department = _active_department_for_update(ticket.department)
+    ticket.current_assignee = _eligible_worker_for_update(worker, department, ticket)
+    basis = assignment_basis(ticket, department, manager, ticket.current_assignee,
+                             selection_reason, snapshot=snapshot)
+    description = "从待分派队列分派给维修人员："
+    if snapshot is not None:
+        basis["automatic"] = True
+        description = "从待分派队列自动分派给维修人员："
+    ticket.repair_version += 1
+    ticket.full_clean()
+    ticket.save(update_fields=("current_assignee", "repair_version", "updated_at"))
+    record_assignment(ticket, manager, ticket.status, description, basis)
+    return ticket
+
+
 def assign_queued_ticket(*, ticket_id, actor, worker, version, selection_reason=""):
     def operation():
         with transaction.atomic():
             ticket = lock_ticket_for_workflow(ticket_id)
-            manager = _current_manager(actor)
-            require_repair_unfrozen(ticket)
-            _check_version(ticket, version)
-            if not ticket.awaiting_assignment:
-                raise RepairConflict("此工单已不在待分派队列，请刷新页面。")
-            department = _active_department_for_update(ticket.department)
-            ticket.current_assignee = _eligible_worker_for_update(worker, department, ticket)
-            basis = assignment_basis(ticket, department, manager, ticket.current_assignee, selection_reason)
-            ticket.repair_version += 1
-            ticket.full_clean()
-            ticket.save(update_fields=("current_assignee", "repair_version", "updated_at"))
-            record_assignment(ticket, manager, ticket.status, "从待分派队列分派给维修人员：", basis)
-            return ticket
+            return _assign_locked_queue_ticket(ticket, actor, worker, version, selection_reason)
 
     return _run_ticket_operation(operation)

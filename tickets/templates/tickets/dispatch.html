@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}自动派单｜校园智办{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/dispatch.css' %}">{% endblock %}
+{% block content %}
+<section class="page-heading page-heading-row">
+  <div>
+    <p class="eyebrow">工单管理</p>
+    <h1>自动派单</h1>
+    <p>按类别开启后，定时任务才会派单。也可立即处理该类别前 20 单。紧急工单优先，同级按提交时间排队。</p>
+  </div>
+  <a class="button button-secondary" href="{% url 'tickets:manage' %}?awaiting_assignment=1">待分派工单</a>
+</section>
+<div class="dispatch-board">
+{% if selected %}
+<section class="surface-card">
+  <h2>{{ selected.name }} · 试运行预览</h2>
+  <p>按当前负载逐单估算，最多显示 20 单。预览不会占用人员、变更工单或发送通知。正式派单会逐单重新计算。</p>
+  {% for row in rows %}
+    <details {% if forloop.first %}open{% endif %}>
+      <summary>
+        {{ row.ticket.get_priority_display }} · {{ row.ticket.number }} · {{ row.ticket.department }} →
+        {% if row.hold %}人工接管{% elif row.snapshot.candidates %}{{ row.snapshot.candidates.0.name }}{% else %}转人工{% endif %}
+      </summary>
+      <p>{{ row.reason }}</p>
+      <ol>{% for item in row.snapshot.candidates %}<li>{{ item.name }}（编号 {{ item.id }}） · 在手 {{ item.load }} 单</li>{% endfor %}</ol>
+      <a href="{% url 'tickets:detail' row.ticket.pk %}">查看工单及接管状态</a>
+    </details>
+  {% empty %}<p>暂无可预览的排队工单。</p>{% endfor %}
+</section>
+{% endif %}
+<section class="ticket-list" aria-label="类别开关">
+  {% for category in categories %}
+    <div class="ticket-row">
+      <div>
+        <strong>{{ category.name }} · {{ category.switch.enabled|yesno:"已开启,已关闭,已关闭" }}</strong>
+        <span>{% if not category.is_active %}类别已停用{% elif category.rule_id %}推荐规则 #{{ category.rule_id }}{% else %}请先配置推荐规则{% endif %}</span>
+      </div>
+      <a href="?category={{ category.pk }}" aria-label="试运行预览 · {{ category.name }}">试运行预览</a>
+      <form method="post" action="{% url 'tickets:dispatch_action' category.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="expected" value="{{ category.switch.pk|default:0 }}">
+        {% if category.switch.enabled %}
+          <button class="button button-secondary" name="action" value="disable">关闭</button>
+          <button class="button button-primary" name="action" value="run">立即派单</button>
+        {% elif category.is_active and category.rule_id %}
+          <button class="button button-secondary" name="action" value="enable">开启</button>
+        {% endif %}
+      </form>
+    </div>
+  {% empty %}<p>暂无故障类别。</p>{% endfor %}
+</section>
+<section class="surface-card">
+  <h2>最近 20 条派单与接管记录</h2>
+  <ol>{% for item in results %}
+    <li><a href="{% url 'tickets:detail' item.ticket_id %}">{{ item.ticket.number }}</a>
+      · {{ item.get_outcome_display }} · {{ item.reason }} {{ item.created_at|date:"m-d H:i" }}（{{ item.actor.username }}）</li>
+  {% empty %}<li>暂无记录。</li>{% endfor %}</ol>
+  <details><summary>最近 20 次开关变更</summary>
+    <ul>{% for change in changes %}
+      <li>{{ change.created_at|date:"Y-m-d H:i:s" }} · {{ change.actor.username }} · {{ change.category }} · {{ change.enabled|yesno:"开启,关闭" }}</li>
+    {% empty %}<li>暂无变更。</li>{% endfor %}</ul>
+  </details>
+</section>
+</div>
+{% endblock %}
