@@ -89,7 +89,7 @@ class TicketAssignmentForm(forms.Form):
             rule = current_rule(ticket)
             workers = matching_workers(workers, rule)
             if rule and "reason" not in self.fields:
-                self.fields["selection_reason"] = forms.CharField(label="分派原因（选择较高负载时必填）", required=False, max_length=1000)
+                self.fields["selection_reason"] = forms.CharField(label="分派原因（跳过推荐首选时必填）", required=False, max_length=1000)
         self.fields["worker"].queryset = workers
 
 

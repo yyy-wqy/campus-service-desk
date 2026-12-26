@@ -88,7 +88,7 @@ def assignment_basis(ticket, department, actor, worker, reason):
     if choice is None:
         raise ValidationError({"worker": "当前推荐规则下，此人员已不可选。"})
     reason = (reason or "").strip()
-    if choice["load"] > snapshot.candidates[0]["load"] and not reason:
-        raise ValidationError("选择负载较高的人员时，请填写分派原因。")
+    if choice["id"] != snapshot.candidates[0]["id"] and not reason:
+        raise ValidationError("跳过本次推荐首选时，请填写分派原因。")
     return {"recommendation_id": snapshot.pk, "rule_version": snapshot.rule_id,
             "selected_load": choice["load"], "selection_reason": reason}

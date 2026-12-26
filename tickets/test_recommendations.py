@@ -150,3 +150,36 @@ class RecommendationTests(TicketFixtureMixin, TestCase):
         self.assertContains(response, "暂停接单：2 人")
         self.assertContains(response, "缺少当前有效的所需资质（含过期或已撤销）：2 人")
         self.assertNotIn("暂停接单", expired.explanation)
+
+    def check_tied_override(self, *, queued):
+        previous = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin,
+                                            worker=self.maintenance)
+        Ticket.objects.filter(pk=previous.pk).update(status=Ticket.Status.COMPLETED)
+        ticket = self.ticket
+        if queued:
+            ticket = accept_and_assign_ticket(ticket=ticket, actor=self.admin, worker=None)
+        candidates = self.recommend().candidates
+        self.assertEqual([(row["id"], row["load"]) for row in candidates],
+                         [(self.other_maintenance.pk, 0), (self.maintenance.pk, 0)])
+        url = reverse("tickets:assign_queued" if queued else "tickets:accept", args=[ticket.pk])
+        self.client.force_login(self.admin)
+        data = {"worker": self.maintenance.pk, "version": ticket.repair_version}
+        if not queued:
+            data["department"] = self.department.pk
+        response = self.client.post(url, {**data, "selection_reason": "  "}, follow=True)
+        self.assertContains(response, "跳过本次推荐首选时，请填写分派原因")
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.current_assignee_id)
+        self.assertEqual(ticket.repair_version, data["version"])
+        self.assertFalse(ticket.history.filter(event_type="assigned").exists())
+        self.client.post(url, {**data, "selection_reason": "熟悉现场线路"})
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.current_assignee_id, self.maintenance.pk)
+        self.assertEqual(ticket.history.get(event_type="assigned").metadata["selection_reason"],
+                         "熟悉现场线路")
+
+    def test_first_assignment_skipping_tied_first_choice_requires_reason(self):
+        self.check_tied_override(queued=False)
+
+    def test_queue_assignment_skipping_tied_first_choice_requires_reason(self):
+        self.check_tied_override(queued=True)
