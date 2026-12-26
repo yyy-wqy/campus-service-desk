@@ -32,6 +32,7 @@
       <a class="nav-item{% if request.resolver_match.view_name == 'tickets:manage' or request.resolver_match.view_name == 'tickets:detail' %} is-active{% endif %}" href="{{ ticket_manage_url|default:'/tickets/manage/' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5h8M8 13h8M8 17h5"/></svg><span>工单管理</span></a>
       <a class="nav-item{% if request.resolver_match.view_name == 'tickets:cancellations' %} is-active{% endif %}" href="{{ ticket_cancellations_url|default:'/tickets/cancellations/' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1-6.4 2.7M4 3v5h5M12 7v5l3 2"/></svg><span>取消申请</span></a>
       <a class="nav-item" href="/accounts/reviews/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-1 2 2 4-5"/></svg><span>用户审核</span></a>
+      <a class="nav-item{% if request.resolver_match.view_name == 'accounts:student_roster' %} is-active{% endif %}" href="{% url 'accounts:student_roster' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm3 5h6M9 12h6M9 16h4"/></svg><span>学院学生名单</span></a>
       <a class="nav-item" href="{{ location_manage_url|default:'/locations/manage/' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-12a7 7 0 1 0-14 0c0 6.8 7 12 7 12Zm0-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg><span>基础资料管理</span></a>
     {% endif %}
 

@@ -5,6 +5,13 @@
 <p>登录账号：{{ user.username }} · {{ user.get_role_display }} · {{ user.get_approval_status_display }}</p>
 <p>找回邮箱：{{ user.email|default:'未绑定' }} <a href="{% url 'accounts:recovery_email' %}">绑定或更换邮箱</a></p>
 {% if user.role == "student" %}
+  <p>学号：{{ user.username }}（不可自行修改）</p>
+  {% if roster %}
+    <p>姓名：{{ roster.name }}（以学院名单为准）</p>
+    <p>学院：{{ roster.college|default:'未填写' }} · 专业：{{ roster.major|default:'未填写' }} · 班级：{{ roster.class_name|default:'未填写' }} · 年级：{{ roster.grade|default:'未填写' }}</p>
+  {% else %}
+    <p>当前账号未匹配学院名单；姓名、学号和名单资料如需更正，请联系管理员。</p>
+  {% endif %}
   <p>住宿信息：{% if user.housing %}{{ user.housing.building.name }}{% if user.housing.room_number %} · {{ user.housing.room_number }}{% endif %}{% else %}未填写{% endif %} <a href="{% url 'locations:housing' %}">维护住宿信息</a></p>
 {% endif %}
 <form method="post" class="login-form">

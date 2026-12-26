@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods
 
 from .contact_validation import add_contact_conflict_errors, validate_contact
 from .forms import RegistrationForm
-from .models import TeacherReview, User
+from .models import StudentRosterEntry, TeacherReview, User
 
 
 class ProfileForm(forms.ModelForm):
@@ -22,6 +22,10 @@ class ProfileForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.role == User.Role.STUDENT:
+            for field in ("real_name", "department", "organization_number"):
+                self.fields.pop(field, None)
+            return
         self.fields["real_name"].required = True
         self.fields["department"].required = self.instance.role == User.Role.TEACHER
         if self.instance.role != User.Role.MAINTENANCE:
@@ -64,7 +68,10 @@ def profile(request):
         else:
             messages.success(request, "个人资料已更新。")
             return redirect("accounts:profile")
-    return render(request, "accounts/profile.html", {"form": form})
+    roster = None
+    if request.user.role == User.Role.STUDENT:
+        roster = StudentRosterEntry.objects.filter(student_number=request.user.username).first()
+    return render(request, "accounts/profile.html", {"form": form, "roster": roster})
 
 
 @login_required

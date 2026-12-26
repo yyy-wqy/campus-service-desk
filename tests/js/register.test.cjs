@@ -36,9 +36,12 @@ function page(initialRole = "student") {
   const phoneError = { textContent: "" };
   const usernameGroup = { hidden: false };
   const maintenanceNote = { hidden: true };
+  const verificationGroup = { hidden: initialRole !== "student" };
+  const studentHidden = [department, input("organization_number")];
   const selectors = {
     "[data-username-group]": usernameGroup,
     "[data-maintenance-account-note]": maintenanceNote,
+    "[data-verification-group]": verificationGroup,
     '[name="role"]': role,
     '[name="department"]': department,
     '[name="username"]': username,
@@ -47,15 +50,37 @@ function page(initialRole = "student") {
     '[data-validation-error="username"]': usernameError,
     '[data-validation-error="phone"]': phoneError,
   };
-  const form = { querySelector: (selector) => selectors[selector] };
+  const form = {
+    querySelector: (selector) => selectors[selector],
+    querySelectorAll: (selector) => selector === "[data-student-hidden]" ? studentHidden : [],
+  };
   vm.runInNewContext(script, {
     document: {
       querySelector: () => form,
       getElementById: () => help,
     },
   });
-  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote };
+  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, studentHidden };
 }
+
+test("student verification fields and roster-owned fields follow the selected role", () => {
+  const state = page("student");
+  assert.equal(state.verificationGroup.hidden, false);
+  assert.equal(state.department.hidden, true);
+  assert.equal(state.studentHidden[1].hidden, true);
+  state.role.value = "teacher";
+  state.role.emit("change");
+  assert.equal(state.verificationGroup.hidden, true);
+  assert.equal(state.department.hidden, false);
+  state.role.value = "maintenance";
+  state.role.emit("change");
+  assert.equal(state.verificationGroup.hidden, true);
+  assert.equal(state.department.hidden, false);
+  state.role.value = "student";
+  state.role.emit("change");
+  assert.equal(state.verificationGroup.hidden, false);
+  assert.equal(state.department.hidden, true);
+});
 
 test("student inputs have exact digit constraints and keep leading zeros", () => {
   const { username, label } = page();

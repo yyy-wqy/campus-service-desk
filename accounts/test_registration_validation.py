@@ -6,6 +6,8 @@ from django.urls import reverse
 
 from .forms import RegistrationForm
 from .models import User
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
+from .test_registration_support import add_roster_entry, request_student_code
 
 
 PASSWORD = "Campus!Repair-2026"
@@ -30,8 +32,8 @@ class RegistrationFormatTests(TestCase):
     def payload(self, **extra):
         return {
             "role": "student", "username": "202610150001", "real_name": "测试用户", "department": "测试部门",
-            "phone": "13800138000", "password1": PASSWORD, "password2": PASSWORD,
-            **extra,
+            "phone": "13800138000", "verification_code": "123456",
+            "password1": PASSWORD, "password2": PASSWORD, **extra,
         }
 
     def assert_rejected(self, field, value, role="student"):
@@ -77,8 +79,18 @@ class RegistrationFormatTests(TestCase):
             ("maintenance", "repair_01"),
         )):
             with self.subTest(role=role):
+                extra = {}
+                if role == "student":
+                    add_roster_entry(username, "测试用户")
+                    extra = {
+                        "email": "student@example.com",
+                        "verification_code": request_student_code(
+                            self.client, student_number=username, name="测试用户",
+                            email="student@example.com",
+                        ),
+                    }
                 response = self.client.post(reverse("accounts:register"), self.payload(
-                    role=role, username=username, phone=f"0000000000{index}",
+                    role=role, username=username, phone=f"0000000000{index}", **extra,
                 ))
                 self.assertRedirects(response, reverse("accounts:login"))
                 user = User.objects.get(phone=f"0000000000{index}")
@@ -111,7 +123,10 @@ class RegistrationFormatTests(TestCase):
     def test_duplicate_student_number_is_still_rejected(self):
         User.objects.create_user(username="202610150001", password=PASSWORD)
         response = self.client.post(reverse("accounts:register"), self.payload())
-        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
+        self.assertNotIn("username", response.context["form"].errors)
         self.assertEqual(User.objects.count(), 1)
 
     def test_invalid_student_submission_preserves_nonpassword_inputs(self):

@@ -1,7 +1,7 @@
 from django.contrib.auth.views import PasswordResetCompleteView
 from django.urls import path
 
-from . import management, qualification_views, recovery, views
+from . import management, qualification_views, recovery, roster_views, views
 
 app_name = "accounts"
 
@@ -15,6 +15,15 @@ urlpatterns = [
     path("maintenance-reviews/<int:application_id>/", qualification_views.review, name="maintenance_review"),
     path("maintenance-reviews/<int:application_id>/materials/<int:material_id>/revoke/", qualification_views.revoke, name="material_revoke"),
     path("maintenance/<int:worker_id>/deactivate/", qualification_views.deactivate, name="maintenance_deactivate"),
+    path("student-roster/", roster_views.roster_list, name="student_roster"),
+    path("student-roster/template/", roster_views.roster_template, name="student_roster_template"),
+    path("student-roster/import/", roster_views.roster_import, name="student_roster_import"),
+    path("student-roster/imports/<int:pk>/", roster_views.roster_import_detail, name="student_roster_import_detail"),
+    path("student-roster/new/", roster_views.roster_create, name="student_roster_create"),
+    path("student-roster/<int:pk>/", roster_views.roster_detail, name="student_roster_detail"),
+    path("student-roster/<int:pk>/edit/", roster_views.roster_edit, name="student_roster_edit"),
+    path("student-roster/<int:pk>/toggle/", roster_views.roster_toggle, name="student_roster_toggle"),
+    path("student-roster/<int:pk>/review/", roster_views.roster_review, name="student_roster_review"),
     path("profile/", management.profile, name="profile"),
     path("reviews/", management.reviews, name="reviews"),
     path("reviews/<int:teacher_id>/", management.reviews, name="teacher_review"),

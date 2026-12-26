@@ -69,7 +69,10 @@ def recovery_email(request):
             with transaction.atomic():
                 form.save()
         except IntegrityError:
-            if not add_contact_conflict_errors(form, request.user.pk):
+            allow = request.user.username if request.user.role == User.Role.STUDENT else None
+            if not add_contact_conflict_errors(
+                form, request.user.pk, allow_reserved_for_username=allow,
+            ):
                 raise
         else:
             messages.success(request, "找回邮箱已保存，请确认该邮箱可正常接收邮件。")

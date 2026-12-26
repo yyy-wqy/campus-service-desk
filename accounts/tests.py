@@ -6,6 +6,8 @@ from django.test import Client, TestCase, override_settings
 from django.urls import include, path, reverse
 
 from .models import LoginProtection, MaintenanceApplication, User
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
+from .test_registration_support import add_roster_entry, request_student_code
 from .urls import urlpatterns as account_urls
 
 
@@ -30,7 +32,7 @@ class RegistrationTests(TestCase):
     def payload(self, **extra):
         return {
             "username": "202610150001", "real_name": "测试用户", "department": "测试部门",
-            "phone": "13800138000", "role": "student",
+            "phone": "13800138000", "role": "student", "verification_code": "123456",
             "password1": PASSWORD, "password2": PASSWORD, **extra,
         }
 
@@ -47,9 +49,19 @@ class RegistrationTests(TestCase):
             with self.subTest(role=role):
                 phone = f"1380013800{index}"
                 username = "202610150001" if role == "student" else role
+                extra = {}
+                if role == "student":
+                    add_roster_entry(username, "测试用户")
+                    extra = {
+                        "email": "student@example.com",
+                        "verification_code": request_student_code(
+                            self.client, student_number=username,
+                            name="测试用户", email="student@example.com",
+                        ),
+                    }
                 response = self.client.post(reverse("accounts:register"), self.payload(
                     username=username, role=role, phone=phone, approval_status="approved",
-                    is_staff="true", is_superuser="true", approval_reason="forged",
+                    is_staff="true", is_superuser="true", approval_reason="forged", **extra,
                 ), follow=True)
                 self.assertRedirects(response, reverse("accounts:login"))
                 user = User.objects.get(phone=phone)
@@ -79,7 +91,10 @@ class RegistrationTests(TestCase):
     def test_duplicate_username_is_rejected(self):
         User.objects.create_user(username="202610150001", password=PASSWORD)
         response = self.client.post(reverse("accounts:register"), self.payload())
-        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
+        self.assertNotIn("username", response.context["form"].errors)
         self.assertEqual(User.objects.count(), 1)
 
     def test_invalid_passwords_and_missing_details_do_not_create_accounts(self):
@@ -94,7 +109,14 @@ class RegistrationTests(TestCase):
         self.assertFalse(User.objects.exists())
 
     def test_new_student_can_log_in(self):
-        self.client.post(reverse("accounts:register"), self.payload())
+        add_roster_entry("202610150001", "测试用户")
+        code = request_student_code(
+            self.client, student_number="202610150001", name="测试用户",
+            email="student@example.com",
+        )
+        self.assertRedirects(self.client.post(reverse("accounts:register"), self.payload(
+            email="student@example.com", verification_code=code,
+        )), reverse("accounts:login"))
         response = self.client.post(reverse("accounts:login"), {
             "username": "202610150001", "password": PASSWORD,
         }, follow=True)
