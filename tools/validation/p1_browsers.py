@@ -82,7 +82,12 @@ def main():
                     admin.goto(f"{base}/tickets/{completed[index]}/");f=admin.locator('form[action$="/rating/hide/"]');f.locator('[name="reason"]').fill("UI审核隐藏");f.locator('button').click();student_page.reload();expect(student_page.locator('body')).to_contain_text("评语已隐藏")
                     admin.get_by_text("查看评价原文与隐藏审计",exact=True).click();expect(admin.locator('body')).to_contain_text("P1浏览器评价")
                     record["checks"].append("rating form submission, hidden comment feedback and administrator audit original")
-                    admin.goto(base+"/admin-dashboard/");expect(admin.locator('.statistics-cards article')).to_have_count(8)
+                    admin.goto(base+"/admin-dashboard/")
+                    counts = admin.locator('[aria-label="工单数量"] article')
+                    expect(counts).to_have_count(8)
+                    expect(counts.first.locator("strong")).to_have_text("250")
+                    expect(admin.locator('[aria-label="维修指标"] h2')).to_have_text(
+                        ["完成率", "平均维修时长（小时）", "满意度", "取消待审"])
                     admin.goto(base+"/tickets/manage/?"+urlencode(filters))
                     assert_ticket_page(admin.content(), expected_ids=expected_ids[:20], total=len(expected_ids))
                     admin.get_by_text("下一页",exact=True).click()

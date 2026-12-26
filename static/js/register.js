@@ -6,6 +6,7 @@
   const username = form.querySelector('[name="username"]');
   const phone = form.querySelector('[name="phone"]');
   const verificationGroup = form.querySelector("[data-verification-group]");
+  const verificationCode = form.querySelector('[name="verification_code"]');
   const usernameLabel = form.querySelector(`label[for="${username.id}"]`);
   const usernameHelp = document.getElementById(`${username.id}_helptext`);
   const phoneError = "请输入 11 位数字手机号";
@@ -23,6 +24,10 @@
     const student = role.value === "student";
     const maintenance = role.value === "maintenance";
     if (verificationGroup) verificationGroup.hidden = !student;
+    if (verificationCode) {
+      verificationCode.required = student;
+      verificationCode.disabled = !student;
+    }
     for (const element of form.querySelectorAll("[data-student-hidden]")) {
       element.hidden = student;
     }

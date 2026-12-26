@@ -1,0 +1,28 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "time": "2026-12-26T14:50:08.149889+00:00",
+  "checks": [
+    "photo HTTP upload -> chat retry/dedup -> transfer revokes old detail/chat/photo -> two repair rounds -> reporter confirmation -> unique rating/moderation -> notifications/statistics/filter",
+    "330-day closed photo cannot be disposed; chat/photo/audit survive 90-day log rotation; all P1 models/hash/permissions survive isolated backup restore; source DB unchanged"
+  ],
+  "counts": {
+    "chat.ChatMessage": 1,
+    "tickets.TicketHistory": 607,
+    "tickets.TicketPhoto": 1,
+    "tickets.TicketPhotoAccess": 1,
+    "tickets.TicketRating": 1,
+    "tickets.RatingModeration": 1,
+    "notifications.ConfirmationReminder": 1,
+    "notifications.Notification": 408,
+    "notifications.NotificationEvent": 406
+  },
+  "source_database_unchanged": true,
+  "semantic_checks": [
+    "exact chat HTTP response for reporter/new worker",
+    "message ticket/sender/content/client ID/time",
+    "repair result ticket/worker/round and confirmation",
+    "event ticket/key/kind and every notification recipient",
+    "reminder result/sequence/time/event and original reporter",
+    "combined filter exact ticket IDs and total"
+  ]
+}

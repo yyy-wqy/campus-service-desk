@@ -65,7 +65,6 @@ $env:DJANGO_SETTINGS_MODULE='tools.validation.settings'
 
 ```powershell
 .\.venv\Scripts\python.exe -m tools.validation.load --root .runtime/validation/run-new
-.\.venv\Scripts\python.exe -m tools.validation.browsers --root .runtime/validation/run-new --executables browser-executables.json
 ```
 
 `browser-executables.json` 是浏览器标签到实际浏览器 exe 路径的映射。使用测试当天官方当前稳定主版本和前一主版本的 Chrome、Edge，各一个独立副本，不修改系统浏览器版本。测试脚本会记录真实版本，不将 Chromium 冒充 Chrome 或 Edge。浏览器用合成账号完成网页提交，支持重复执行时应新建验收目录并重新准备数据。
@@ -87,7 +86,49 @@ $env:DJANGO_SETTINGS_MODULE='tools.validation.settings'
 
 P1联合验收复现：在独立 `run-*` 目录设置 `VALIDATION_ROOT`，使用 `tools.validation.settings`。执行 `python -m tools.validation.p1` 完成联合流程和全模型恢复；此命令拒绝覆盖已存在数据库。四浏览器新增交互用 `python -m tools.validation.p1_browsers --executables <本机浏览器映射JSON>`；P0浏览器与聊天端到端按既有脚本执行。性能测试先准备独立库并启动本机服务，再运行 `python -m tools.validation.load --root <隔离根> --base <本机地址> --p1`，固定20会话300秒。保留原始CSV、并发记录和汇总，不提交包含随机账号口令的fixture.json。
 
+## P2 联合验收复现
+
+快速复核本次提交的结果可执行 `python -m tools.validation.check_p2_evidence`。脚本从仓库内的脱敏样本核算各场景请求数、失败比例和 p95，并检查浏览器版本及恢复结果。以下步骤用于重新产生一轮数据。
+
+使用 Python 3.12 安装 `requirements-validation.txt`。在项目根目录准备私有的 `.runtime/browsers.json`，四个键分别标记 Chrome 和 Edge 的当前及前一主版本，值为对应可执行文件的绝对路径。保持映射文件、浏览器副本、账号口令及数据库在忽略目录。注册脚本会自启仅监听回环地址的服务，与测试进程共享模拟邮箱，无需单独启动服务器。每轮使用新的目录，禁止指向工作库。
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE = 'tools.validation.settings'
+$env:DJANGO_ALLOWED_HOSTS = '127.0.0.1,localhost,testserver'
+$env:DJANGO_NOTIFICATION_EMAIL_ENABLED = 'False'
+$env:PYTHONUTF8 = '1'
+$run = Get-Date -Format 'yyyyMMdd-HHmmss'
+$env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-ui"
+python -m tools.validation.browsers --executables .runtime/browsers.json
+if ($LASTEXITCODE -ne 0) { throw '浏览器验收未通过' }
+python -m tools.validation.p2_recovery
+$env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-p1"
+python -m tools.validation.p1
+$env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-p1-ui"
+python -m tools.validation.p1_browsers --executables .runtime/browsers.json
+$copies = Get-Content .runtime/browsers.json -Raw | ConvertFrom-Json
+foreach ($browser in $copies.PSObject.Properties) {
+    $env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-chat-$($browser.Name)"
+    python -m tools.validation.chat --browser-path $browser.Value
+    if ($LASTEXITCODE -ne 0) { throw $browser.Name }
+}
+$env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-load"
+python -m tools.validation.p2_load
+Remove-Item Env:DJANGO_SETTINGS_MODULE, Env:VALIDATION_ROOT
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test --noinput
+node --test tests/js/*.cjs
+```
+
+请用独立终端运行。Windows 旧版浏览器若无法创建配置，可将当前终端的 `TEMP` 与 `TMP` 指向执行账号可写的独立临时目录。P1 表单脚本使用本机 8776 端口。不要使用 Python 优化模式，验收脚本依赖断言。输出包括浏览器检查点、逐消息延迟、逐请求 CSV 和恢复记录。发布证据时剔除用户名、机器路径、口令、验证码、收件地址和业务原文。结果见[任务 44 验收报告](issue-70-p2-acceptance.md)。
+
 ## P2 报修验收与部署准备
+
+1. 部署前暂停写入和后台作业，保留同一时点的旧版代码、数据库、媒体、私有附件及配置。用 `backup_site` 备份并在隔离目录验证恢复。使用正式运行账号安装 `requirements.txt`，执行 `python manage.py migrate`、`python manage.py prepare_ticket_photo_storage` 和 `python manage.py check --deploy`，逐项处理部署警告。
+2. 核对管理员的维修材料审核权限、部门成员和类别规则。先以授权测试账号验证名单、验证码、工单、转派后的撤权及汇总 CSV。确认站内通知后再启用外部邮件，确认派单预览后再按类别开启。
+3. 核对备份、确认提醒、派单、邮件投递和统计文件清理的运行账号、路径、频率及失败告警。每小时执行 `python manage.py cleanup_statistics_exports`，到期拒绝下载并清理内容、保留审计。逐个核对最近一次结果。
+4. 回退时关闭自动派单、停止新入队和定时任务。通过正常分派或取消流程清空待分派队列，仍有无处理人的待处理记录时不可恢复旧约束。暂停写入，保存当前快照。优先在独立目录恢复配套旧版快照，核查快照后新增工单、名单与附件的处置方案，再切换服务。任务 44 脚本的降级步骤只允许在新建演练副本执行，不能用于生产数据保留。
 
 按[任务 35 资源说明](issue-59-p2-baseline.md#外部资源及应用边界)区分开发验证与正式启用。使用合成名单、模拟资质材料和测试邮箱。#65 验证投递状态、去重和有限重试，#66 验证发送、验证码和服务商响应，并记录联合验收结果。开发机不注册计划任务，不备份个人文件。#65 的实现、表结构和 #66 适配接口见[任务38投递说明](issue-65-notification-delivery.md)。
 

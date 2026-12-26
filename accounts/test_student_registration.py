@@ -24,6 +24,21 @@ GENERIC_CODE_MESSAGE = "如学号、姓名与有效名单匹配"
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
 )
 class StudentRegistrationTests(TestCase):
+    def test_send_code_keeps_scalar_values_and_does_not_echo_secrets(self):
+        add_roster_entry("000000000121", "模拟甲", reserved_email="test121@example.invalid")
+        identity = {"role": "student", "username": "000000000121", "real_name": "模拟甲",
+                    "phone": "13800138121", "email": ""}
+        response = self.client.post(reverse("accounts:register"), {
+            **identity, "action": "send_code", "password1": PASSWORD, "verification_code": "012345",
+        })
+        form = response.context["form"]
+        for name, value in identity.items():
+            self.assertEqual(form[name].value(), value)
+        self.assertNotIn("password1", form.initial)
+        self.assertNotIn("verification_code", form.initial)
+        self.assertNotContains(response, "test121@example.invalid")
+        self.assertNotContains(response, PASSWORD)
+
     def request_code(self, student_number, name, email=""):
         return request_student_code(
             self.client, student_number=student_number, name=name, email=email,
