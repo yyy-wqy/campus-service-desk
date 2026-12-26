@@ -2,6 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from .recommendations import assignment_basis
 from .models import Ticket, TicketHistory
 from .permissions import can_manage_ticket
 from .repair_services import RepairConflict, _check_version, require_repair_unfrozen
@@ -36,7 +37,8 @@ def transfer_ticket(*, ticket_id, actor, worker, reason, version, department=Non
             target = _active_department_for_update(department or ticket.department)
             if worker is None and ticket.status == Ticket.Status.IN_PROGRESS:
                 raise ValidationError({"worker": "处理中的工单必须指定合格的维修人员。"})
-            current_worker = _eligible_worker_for_update(worker, target) if worker is not None else None
+            current_worker = _eligible_worker_for_update(worker, target, ticket) if worker is not None else None
+            basis = assignment_basis(ticket, target, manager, current_worker, reason)
             previous = ticket.current_assignee
             previous_department = department_metadata(ticket)
             department_changed = target.pk != ticket.department_id
@@ -60,7 +62,7 @@ def transfer_ticket(*, ticket_id, actor, worker, reason, version, department=Non
                 description=(f"{previous_department_name} / {previous_name} → "
                              f"{ticket.department_name_snapshot} / {worker_name}。原因：{reason}"),
                 metadata={
-                    "action": "transferred", "reason": reason,
+                    **basis, "action": "transferred", "reason": reason,
                     **{f"previous_{key}": value for key, value in previous_department.items()},
                     **{f"previous_{key}": value for key, value in assignment_metadata(previous).items()},
                     **department_metadata(ticket),
@@ -73,7 +75,7 @@ def transfer_ticket(*, ticket_id, actor, worker, reason, version, department=Non
     return _run_ticket_operation(operation)
 
 
-def assign_queued_ticket(*, ticket_id, actor, worker, version):
+def assign_queued_ticket(*, ticket_id, actor, worker, version, selection_reason=""):
     def operation():
         with transaction.atomic():
             ticket = lock_ticket_for_workflow(ticket_id)
@@ -83,11 +85,12 @@ def assign_queued_ticket(*, ticket_id, actor, worker, version):
             if not ticket.awaiting_assignment:
                 raise RepairConflict("此工单已不在待分派队列，请刷新页面。")
             department = _active_department_for_update(ticket.department)
-            ticket.current_assignee = _eligible_worker_for_update(worker, department)
+            ticket.current_assignee = _eligible_worker_for_update(worker, department, ticket)
+            basis = assignment_basis(ticket, department, manager, ticket.current_assignee, selection_reason)
             ticket.repair_version += 1
             ticket.full_clean()
             ticket.save(update_fields=("current_assignee", "repair_version", "updated_at"))
-            record_assignment(ticket, manager, ticket.status, "从待分派队列分派给维修人员：")
+            record_assignment(ticket, manager, ticket.status, "从待分派队列分派给维修人员：", basis)
             return ticket
 
     return _run_ticket_operation(operation)

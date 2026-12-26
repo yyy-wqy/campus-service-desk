@@ -44,6 +44,25 @@
   {% if user.role == 'admin' %}
     <section class="surface-card admin-ticket-actions">
       <h2>管理员操作</h2>
+      {% if ticket.status == 'pending_acceptance' or can_transfer %}
+        <form class="ticket-form" method="post" action="{% url 'tickets:recommend' ticket.pk %}">
+          {% csrf_token %}
+          <label>查看部门推荐
+            <select name="department" required>
+              {% for dep in assignment_form.fields.department.queryset %}
+                <option value="{{ dep.pk }}" {% if dep.pk == ticket.department_id or not ticket.department_id and dep.pk == ticket.fault_category.suggested_department_id %}selected{% endif %}>{{ dep.name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button type="submit" class="button button-secondary">生成推荐</button>
+        </form>
+      {% endif %}
+        {% for latest_recommendation in recommendation_history %}
+          <details {% if forloop.first %}open{% endif %}><summary>{{ latest_recommendation.department }} · 推荐记录 #{{ latest_recommendation.pk }}</summary>
+          <p>{{ latest_recommendation.created_at }}　{{ latest_recommendation.explanation }}</p>
+          <ol>{% for item in latest_recommendation.candidates %}<li>{{ item.name }}（编号 {{ item.id }}） · 当前负载 {{ item.load }} 单</li>{% endfor %}</ol>
+          </details>
+        {% endfor %}
       {% if ticket.status == 'pending_acceptance' %}
         <div class="admin-action-grid">
           <form class="ticket-form" method="post" action="{% url 'tickets:accept' ticket.pk %}" data-department-assignment>

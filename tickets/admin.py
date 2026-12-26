@@ -157,3 +157,19 @@ class TicketDailySequenceAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+from locations.admin import BusinessAdminOnly
+from .models import DispatchRule, WorkerAvailability
+
+
+@admin.register(DispatchRule)
+class DispatchRuleAdmin(BusinessAdminOnly):
+    list_display = ("pk", "category", "code", "skill", "created_at")
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(WorkerAvailability)
+class WorkerAvailabilityAdmin(BusinessAdminOnly):
+    list_display = ("worker", "accepting")
