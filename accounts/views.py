@@ -39,7 +39,12 @@ def register(request):
     if request.user.is_authenticated:
         return redirect("core:home")
     if request.method == "POST" and request.POST.get("action") == "send_code":
-        form = RegistrationForm(initial=request.POST)
+        # ModelForm merges initial into a dict. Passing QueryDict directly turns
+        # every scalar into a list, including an empty email rendered as [''].
+        form = RegistrationForm(initial={
+            key: request.POST.get(key, "")
+            for key in ("role", "username", "real_name", "phone", "email")
+        })
         code_form = StudentCodeRequestForm(request.POST)
         if code_form.is_valid():
             request_student_code(

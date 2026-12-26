@@ -37,11 +37,13 @@ function page(initialRole = "student") {
   const usernameGroup = { hidden: false };
   const maintenanceNote = { hidden: true };
   const verificationGroup = { hidden: initialRole !== "student" };
+  const verificationCode = input("verification_code");
   const studentHidden = [department, input("organization_number")];
   const selectors = {
     "[data-username-group]": usernameGroup,
     "[data-maintenance-account-note]": maintenanceNote,
     "[data-verification-group]": verificationGroup,
+    '[name="verification_code"]': verificationCode,
     '[name="role"]': role,
     '[name="department"]': department,
     '[name="username"]': username,
@@ -60,8 +62,18 @@ function page(initialRole = "student") {
       getElementById: () => help,
     },
   });
-  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, studentHidden };
+  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, verificationCode, studentHidden };
 }
+
+test("hidden verification cannot block teacher or worker registration", () => {
+  const state = page();
+  for (const role of ["teacher", "maintenance", "student"]) {
+    state.role.value = role;
+    state.role.emit("change");
+    assert.equal(state.verificationCode.disabled, role !== "student");
+    assert.equal(state.verificationCode.required, role === "student");
+  }
+});
 
 test("student verification fields and roster-owned fields follow the selected role", () => {
   const state = page("student");
