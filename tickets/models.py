@@ -542,6 +542,37 @@ class RecommendationSnapshot(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class DispatchSwitch(models.Model):
+    """The latest change per category is the current authorization."""
+    category = models.ForeignKey("locations.FaultCategory", on_delete=models.PROTECT)
+    enabled = models.BooleanField(default=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DispatchRecord(models.Model):
+    class Outcome(models.TextChoices):
+        ASSIGNED = "assigned", "自动分派成功"
+        MANUAL = "manual", "转人工待分派"
+        TAKEOVER = "takeover", "人工接管"
+        RELEASE = "release", "恢复自动排队"
+
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="dispatch_records")
+    version = models.PositiveIntegerField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    switch = models.ForeignKey(DispatchSwitch, null=True, on_delete=models.PROTECT)
+    rule = models.ForeignKey(DispatchRule, null=True, on_delete=models.PROTECT)
+    snapshot = models.ForeignKey(RecommendationSnapshot, null=True, on_delete=models.PROTECT)
+    outcome = models.CharField(max_length=16, choices=Outcome.choices)
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("ticket", "version"), name="unique_dispatch_trigger"),
+        ]
+
+
 class StatisticsExport(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,0 +1,13 @@
+.dispatch-board { display: grid; gap: 24px; overflow-wrap: anywhere; }
+.dispatch-board .ticket-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.dispatch-board .ticket-row strong { white-space: normal; }
+.dispatch-board form { display: flex; flex-wrap: wrap; gap: 8px; }
+.dispatch-board a { color: var(--ink-700); font-weight: 600; text-underline-offset: 3px; }
+.dispatch-board summary { cursor: pointer; font-weight: 600; }
+.dispatch-board details + details { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
+.dispatch-board li { margin-block: 8px; line-height: 1.6; }
+@media (max-width: 720px) {
+  .dispatch-board .ticket-row { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+  .dispatch-board form { grid-column: 1 / -1; }
+  .dispatch-board form:not(:has(button)) { display: none; }
+}

@@ -44,6 +44,28 @@
   {% if user.role == 'admin' %}
     <section class="surface-card admin-ticket-actions">
       <h2>管理员操作</h2>
+      {% if dispatch_eligible %}
+        <form class="ticket-form" method="post" action="{% url 'tickets:takeover' ticket.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="version" value="{{ ticket.repair_version }}">
+          {% if dispatch_hold %}
+            <p>自动派单已暂停。{{ dispatch_hold.reason }} 可直接人工分派，或恢复排队。</p>
+            <button class="button button-secondary" name="action" value="release">恢复自动排队</button>
+          {% else %}
+            <p>本单按<a href="{% url 'tickets:dispatch' %}?category={{ ticket.fault_category_id }}">类别开关</a>排队。接管后仅允许人工分派。</p>
+            <button class="button button-secondary" name="action" value="takeover">人工接管</button>
+          {% endif %}
+        </form>
+      {% endif %}
+      {% if dispatch_history %}
+        <details><summary>自动派单与接管记录</summary>
+          <ol>{% for entry in dispatch_history %}
+            <li>{{ entry.created_at|date:"Y-m-d H:i:s" }} · {{ entry.actor.username }} · 工单版本 {{ entry.version }} · {{ entry.get_outcome_display }}
+              {% if entry.rule_id %} · 规则 #{{ entry.rule_id }}{% endif %}{% if entry.snapshot_id %} · 推荐记录 #{{ entry.snapshot_id }}{% endif %}
+              <p>{{ entry.reason }}</p></li>
+          {% endfor %}</ol>
+        </details>
+      {% endif %}
       {% if ticket.status == 'pending_acceptance' or can_transfer %}
         <form class="ticket-form" method="post" action="{% url 'tickets:recommend' ticket.pk %}">
           {% csrf_token %}

@@ -1,11 +1,14 @@
 from django.urls import path
-from . import rating_views
+from . import dispatch_views, rating_views
 
 from . import note_views, photo_views, repair_views, transfer_views, views
 
 app_name = "tickets"
 
 urlpatterns = [
+    path("dispatch/", dispatch_views.dashboard, name="dispatch"),
+    path("dispatch/<int:pk>/", dispatch_views.category_action, name="dispatch_action"),
+    path("<int:pk>/takeover/", dispatch_views.takeover, name="takeover"),
     path("<int:pk>/recommend/", views.recommend, name="recommend"),
     path("<int:pk>/rating/", rating_views.rating_action, {"action": "submit"}, name="rating_submit"),
     path("<int:pk>/rating/hide/", rating_views.rating_action, {"action": "hide"}, name="rating_hide"),
