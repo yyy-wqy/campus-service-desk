@@ -12,6 +12,17 @@ class StatisticsForm(CreationDateRangeForm):
     department = DepartmentFilterField()
 
 
+EXPORT_MAX_NATURAL_DAYS = 31
+
+
+def export_range_error(start_date, end_date):
+    if not start_date or not end_date:
+        return "缺少开始日期或结束日期，导出需同时选择起止日期。"
+    if (end_date - start_date).days >= EXPORT_MAX_NATURAL_DAYS:
+        return f"所选范围超过 {EXPORT_MAX_NATURAL_DAYS} 个自然日，无法导出，请缩小范围后重新查询。"
+    return None
+
+
 @dataclass
 class Metrics:
     statuses: Counter = field(default_factory=Counter)
@@ -41,6 +52,8 @@ class Metrics:
             "total": total, "pending": self.pending, "valid": valid,
             "completion": f"{completed / valid:.2%}" if valid else "暂无数据",
             "hours": f"{self.seconds / completed / 3600:.2f}" if completed and self.durations == completed else "暂无数据",
+            "duration_missing": completed - self.durations,
+            "satisfaction_score": f"{self.stars / self.ratings:.1f}" if self.ratings else "",
             "satisfaction": f"{self.stars / self.ratings:.1f} / 5，来自 {self.ratings} 条评价" if self.ratings else "暂无评价",
             "ratings": self.ratings,
         }
@@ -55,7 +68,8 @@ def ticket_statistics(*, start_date=None, end_date=None, department=None, export
         last_result=Subquery(results.values("created_at")[:1]),
     ).values("status", "created_at", "cancellation_pending", "building_name_snapshot",
              "category_name_snapshot", "department_id", "department_name_snapshot",
-             "current_assignee_id", "first_start", "last_result", "rating__stars")
+             "current_assignee_id", "current_assignee__real_name", "current_assignee__username",
+             "first_start", "last_result", "rating__stars")
     overall = Metrics()
     buildings, categories, departments, workers = Counter(), Counter(), Counter(), Counter()
     grouped = defaultdict(Metrics)
@@ -66,7 +80,11 @@ def ticket_statistics(*, start_date=None, end_date=None, department=None, export
         categories[category] += 1
         departments[(row["department_id"], row["department_name_snapshot"] or "未确定部门")] += 1
         worker = row["current_assignee_id"]
-        workers[f"维修员 #{worker}" if worker else "未分派"] += 1
+        if worker:
+            worker_name = row["current_assignee__real_name"] or row["current_assignee__username"]
+            workers[f"{worker_name}（#{worker}）" if worker_name else f"维修员 #{worker}"] += 1
+        else:
+            workers["未分派"] += 1
         if export:
             day = row["created_at"].astimezone(BUSINESS_ZONE).date()
             grouped[(day, building, category)].add(row)

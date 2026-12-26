@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import ExportAudit, StatisticsExport, Ticket
 from .permissions import can_manage_ticket
-from .statistics import StatisticsForm, ticket_statistics
+from .statistics import StatisticsForm, export_range_error, ticket_statistics
 
 
 def csv_payload(report):
@@ -45,7 +45,7 @@ def csv_payload(report):
 
     def metric_row(dimensions, summary, counts):
         write([*dimensions, summary["total"], *counts, summary["pending"], summary["valid"],
-               summary["completion"], summary["hours"], summary["satisfaction"], summary["ratings"]])
+               summary["completion"], summary["hours"], summary["satisfaction_score"], summary["ratings"]])
 
     metric_row(["全部", "", "", "", "校园设施报修", ""], report, [s["count"] for s in report["statuses"]])
     for (day, building, category), metrics in sorted(report["grouped"].items()):
@@ -86,9 +86,10 @@ def generate(request):
     data = form.cleaned_data
     filters = {key: str(value or "") for key, value in data.items()}
     start, end = data["start_date"], data["end_date"]
-    if not start or not end or (end-start).days >= 31:
+    range_error = export_range_error(start, end)
+    if range_error:
         audit(user, "generate", "range_limit", filters=filters)
-        return HttpResponse("请选择最多 31 个自然日。", status=400)
+        return HttpResponse(range_error, status=400, content_type="text/plain")
     now = timezone.now()
     cleanup(now)
     try:

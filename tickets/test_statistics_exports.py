@@ -10,6 +10,9 @@ from django.utils import timezone
 
 from accounts.models import User
 from .models import ExportAudit, StatisticsExport
+from .rating_services import hide_comment, submit_rating
+from .repair_services import confirm_repair_result, start_repair, submit_repair_result
+from .services import accept_and_assign_ticket
 from .statistics import Metrics
 from .tests import TicketFixtureMixin
 
@@ -31,6 +34,8 @@ class ExportTests(TicketFixtureMixin, TestCase):
         self.assertEqual(result.status_code, 200)
         rows = list(csv.reader(io.StringIO(result.content.decode("utf-8-sig"))))
         self.assertEqual(rows[1][16], "0.00%")
+        self.assertEqual(rows[1][18], "")
+        self.assertEqual(rows[1][19], "0")
         self.assertEqual(rows[2][2], '\'=测试,"北楼"\n第二层')
         job = StatisticsExport.objects.get()
         link = reverse("core:statistics_download", args=[job.pk])
@@ -38,27 +43,75 @@ class ExportTests(TicketFixtureMixin, TestCase):
         self.client.force_login(self.student)
         self.assertEqual(self.client.get(link).status_code, 403)
         self.assertEqual(self.client.post(self.url, self.params).status_code, 403)
+        self.assertTrue(ExportAudit.objects.filter(actor=self.student, action="generate", result="forbidden").exists())
         self.client.force_login(self.admin)
         User.objects.filter(pk=self.admin.pk).update(role="teacher")
         self.assertEqual(self.client.get(link).status_code, 403)
 
     def test_limits_expiry_and_retry(self):
+        self.assertEqual(self.client.post(self.url, {"start_date": "bad"}).status_code, 400)
+        self.assertTrue(ExportAudit.objects.filter(action="generate", result="invalid_filters").exists())
         self.assertEqual(self.client.post(self.url, {"start_date":"2026-01-01", "end_date":"2026-02-01"}).status_code, 400)
+        self.assertTrue(ExportAudit.objects.filter(action="generate", result="range_limit").exists())
         now = timezone.now()
         job = StatisticsExport.objects.create(owner=self.admin, expires_at=now, filters={})
         self.assertEqual(self.client.post(self.url, self.params).status_code, 409)
+        self.assertTrue(ExportAudit.objects.filter(action="generate", result="busy").exists())
         StatisticsExport.objects.filter(pk=job.pk).update(created_at=now-timedelta(hours=1))
         with patch("tickets.statistics_exports.csv_payload", side_effect=ValueError("超限")):
-            self.assertEqual(self.client.post(self.url, self.params).status_code, 400)
+            self.assertContains(self.client.post(self.url, self.params), "超限", status_code=400)
+        self.assertTrue(ExportAudit.objects.filter(action="generate", result="超限").exists())
+        self.assertTrue(ExportAudit.objects.filter(
+            action="generate", result="interrupted", export_id_requested=job.pk).exists())
         self.assertEqual(self.client.post(self.url, self.params).status_code, 302)
         ready = StatisticsExport.objects.get(state="ready")
+        ready_audit = ExportAudit.objects.get(action="generate", result="ready")
+        self.assertEqual(ready_audit.export_id_requested, ready.pk)
+        self.assertIn("snapshot_at", ready_audit.filters)
+        self.assertEqual(ExportAudit.objects.filter(action="generate", result="started").count(), 2)
         StatisticsExport.objects.filter(pk=ready.pk).update(expires_at=now)
         self.assertEqual(self.client.get(reverse("core:statistics_download", args=[ready.pk])).status_code, 410)
+        self.assertTrue(ExportAudit.objects.filter(
+            action="download", result="unavailable", export_id_requested=ready.pk).exists())
         call_command("cleanup_statistics_exports")
         ready.refresh_from_db()
         self.assertIsNone(ready.payload)
         job.refresh_from_db()
         self.assertEqual(job.state, "interrupted")
+
+    def test_real_workflow_exports_numeric_rating_without_comment(self):
+        ticket = self.create_valid_ticket()
+        accepted = accept_and_assign_ticket(ticket=ticket, actor=self.admin, worker=self.maintenance)
+        started_at = accepted.created_at
+        with patch("django.utils.timezone.now", return_value=started_at):
+            in_progress = start_repair(
+                ticket_id=accepted.pk, actor=self.maintenance, version=accepted.repair_version)
+        with patch("django.utils.timezone.now", return_value=started_at + timedelta(hours=2)):
+            pending = submit_repair_result(
+                ticket_id=in_progress.pk, actor=self.maintenance,
+                version=in_progress.repair_version, content="更换损坏部件并测试正常。",
+            )
+        result = pending.repair_results.order_by("-round_number").first()
+        completed = confirm_repair_result(
+            ticket_id=pending.pk, actor=self.student, version=pending.repair_version,
+            result_id=result.pk, decision="resolved",
+        )
+        submit_rating(ticket_id=completed.pk, actor=self.student, stars=5, comment="包含私人信息的评语")
+        hide_comment(ticket_id=completed.pk, actor=self.admin, reason="保护隐私")
+
+        page = self.client.get(reverse("core:statistics"), self.params)
+        self.assertEqual(page.context["statistics"]["hours"], "2.00")
+        self.assertEqual(page.context["statistics"]["satisfaction"], "5.0 / 5，来自 1 条评价")
+        self.assertEqual(page.context["statistics"]["duration_missing"], 0)
+        response = self.client.post(self.url, self.params, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "包含私人信息的评语")
+        rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+        overall = dict(zip(rows[0], rows[1]))
+        self.assertEqual(overall["平均维修时长（小时）"], "2.00")
+        self.assertEqual(overall["满意度"], "5.0")
+        self.assertEqual(overall["评价数"], "1")
+        self.assertEqual(overall["完成率"], "100.00%")
 
     def test_baseline_metrics(self):
         metric = Metrics()
@@ -69,6 +122,7 @@ class ExportTests(TicketFixtureMixin, TestCase):
         self.assertEqual(metric.summary()["completion"], "75.00%")
         self.assertEqual(metric.summary()["hours"], "1.00")
         self.assertEqual(metric.summary()["satisfaction"], "暂无评价")
+        self.assertEqual(metric.summary()["satisfaction_score"], "")
         for score in [5]*12+[4]*8:
             metric.add({"status":"completed", "cancellation_pending":False, "first_start":start,
                         "last_result":start+timedelta(hours=1), "rating__stars":score})

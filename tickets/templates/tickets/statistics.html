@@ -16,12 +16,19 @@
   </form>
 </section>
 {% if statistics != None %}
+{% if export_error %}
+<div class="statistics-export-actions">
+  <button class="button button-secondary" type="button" disabled aria-describedby="statistics-export-reason">导出当前范围 CSV</button>
+  <span id="statistics-export-reason">{{ export_error }}</span>
+</div>
+{% else %}
 <form method="post" action="{% url 'core:statistics_export' %}">
   {% csrf_token %}
   {% for field in form %}{{ field.as_hidden }}{% endfor %}
   <button class="button button-secondary">导出当前范围 CSV</button>
   <span>最多 31 天，下载有效期 24 小时</span>
 </form>
+{% endif %}
 <p class="statistics-scope">当前范围：{{ form.cleaned_data.start_date|date:'Y-m-d'|default:'不限开始日期' }} 至 {{ form.cleaned_data.end_date|date:'Y-m-d'|default:'不限结束日期' }}。状态反映本次查询时的业务情况。</p>
 <section class="statistics-cards" aria-label="工单数量">
   <article class="surface-card"><h2>工单总量</h2><strong>{{ statistics.total }}</strong></article>
@@ -30,7 +37,7 @@
 <p>楼栋和故障类别按提交时名称统计：改名前后的名称分别展示，停用资料的历史工单仍计入；相同快照名称合并计数。</p>
 <section class="statistics-cards" aria-label="维修指标">
   <article class="surface-card"><h2>完成率</h2><strong>{{ statistics.completion }}</strong><p>有效报修 {{ statistics.valid }} 单</p></article>
-  <article class="surface-card"><h2>平均维修时长（小时）</h2><strong>{{ statistics.hours }}</strong></article>
+  <article class="surface-card"><h2>平均维修时长（小时）</h2><strong>{{ statistics.hours }}</strong>{% if statistics.duration_missing %}<p>{{ statistics.duration_missing }} 单已完成工单缺少首次开始或最后维修结果记录，暂无法计算平均维修时长。</p>{% endif %}</article>
   <article class="surface-card"><h2>满意度</h2><p>{{ statistics.satisfaction }}</p></article>
   <article class="surface-card"><h2>取消待审</h2><strong>{{ statistics.pending }}</strong></article>
 </section>
