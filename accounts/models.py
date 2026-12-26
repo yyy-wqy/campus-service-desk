@@ -1,5 +1,6 @@
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
 from django.db.models.functions import Lower, Trim
@@ -234,3 +235,70 @@ class RegistrationEmailCode(models.Model):
     generation = models.UUIDField()
     failures = models.PositiveSmallIntegerField(default=0)
     usable = models.BooleanField(default=True)
+
+
+class StudentRosterEntry(models.Model):
+    student_number = models.CharField("学号", max_length=12, unique=True)
+    name = models.CharField("姓名", max_length=50)
+    college = models.CharField("学院", max_length=100, blank=True)
+    major = models.CharField("专业", max_length=100, blank=True)
+    class_name = models.CharField("班级", max_length=100, blank=True)
+    grade = models.CharField("年级", max_length=30, blank=True)
+    reserved_email = models.EmailField("预留邮箱", max_length=254, blank=True)
+    active = models.BooleanField("启用", default=True)
+    review_required = models.BooleanField("待人工复核", default=False)
+    review_reason = models.TextField("复核说明", blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("student_number", "pk")
+        verbose_name = "学院学生名单"
+        verbose_name_plural = "学院学生名单"
+        constraints = [
+            models.UniqueConstraint(
+                Lower(Trim("reserved_email")),
+                condition=~models.Q(reserved_email=""),
+                name="student_roster_unique_reserved_email",
+            ),
+        ]
+
+
+class RosterImportBatch(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="roster_imports")
+    source_name = models.CharField(max_length=200, blank=True)
+    total_rows = models.PositiveIntegerField(default=0)
+    created_count = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    unchanged_count = models.PositiveIntegerField(default=0)
+    error_count = models.PositiveIntegerField(default=0)
+    errors = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
+class StudentRosterAudit(models.Model):
+    class Action(models.TextChoices):
+        CREATE = "create", "手工新增"
+        UPDATE = "update", "手工修改"
+        IMPORT_CREATE = "import_create", "导入新增"
+        IMPORT_UPDATE = "import_update", "导入更新"
+        DEACTIVATE = "deactivate", "停用名单"
+        REACTIVATE = "reactivate", "恢复名单"
+        REVIEW_OPEN = "review_open", "登记异常/冒用"
+        REVIEW_RESOLVE = "review_resolve", "解除异常标记"
+        ACCOUNT_DISABLED = "account_disabled", "停用关联账号"
+        ACCOUNT_ENABLED = "account_enabled", "恢复关联账号"
+
+    entry = models.ForeignKey(StudentRosterEntry, on_delete=models.PROTECT, related_name="audit_logs")
+    student_number = models.CharField(max_length=12)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="roster_audits")
+    action = models.CharField(max_length=30, choices=Action.choices)
+    detail = models.TextField(blank=True)
+    batch = models.ForeignKey(RosterImportBatch, null=True, blank=True, on_delete=models.SET_NULL, related_name="audits")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")

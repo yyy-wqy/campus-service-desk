@@ -3,10 +3,11 @@ import uuid
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 
-from .models import MaintenanceApplication, User
-from .contact_validation import validate_contact
+from .models import MaintenanceApplication, StudentRosterEntry, User
+from .contact_validation import normalize_email, validate_contact
 
 
 class RegistrationForm(UserCreationForm):
@@ -24,6 +25,14 @@ class RegistrationForm(UserCreationForm):
         label="找回邮箱（选填）", required=False, max_length=254,
         help_text="用于接收密码重置链接，请填写本人可访问的邮箱。",
         widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+    )
+    verification_code = forms.CharField(
+        label="邮箱验证码", required=False, max_length=32, strip=False,
+        widget=forms.TextInput(attrs={
+            "inputmode": "numeric", "autocomplete": "one-time-code",
+            "maxlength": "6", "placeholder": "6 位邮箱验证码",
+        }),
+        help_text="学生须先核对学院有效名单并获取邮箱验证码；验证码 5 分钟内有效。",
     )
     phone = forms.RegexField(
         label="手机号", regex=r"\A[0-9]{11}\Z",
@@ -48,10 +57,15 @@ class RegistrationForm(UserCreationForm):
         return validate_contact("phone", self.cleaned_data["phone"])
 
     def clean_email(self):
-        return validate_contact("email", self.cleaned_data["email"])
+        email = normalize_email(self.cleaned_data.get("email") or "")
+        if self.cleaned_data.get("role") == User.Role.STUDENT:
+            return email
+        return validate_contact("email", email)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.student_roster = None
+        self.student_target_email = ""
         account_field = self.fields["username"]
         account_attrs = {
             "data-account-maxlength": account_field.max_length,
@@ -85,6 +99,16 @@ class RegistrationForm(UserCreationForm):
         if role == User.Role.TEACHER:
             self.fields["department"].required = True
             self.fields["username"].label = "工号"
+        if role == User.Role.STUDENT:
+            self.fields["verification_code"].required = True
+            self.fields["email"] = forms.CharField(
+                label="邮箱", required=False, max_length=254,
+                help_text="如名单有可信预留邮箱，将只发送至预留邮箱；否则发送至此处填写的邮箱。",
+                widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+            )
+            self.fields["real_name"].help_text = "须与学院有效名单中的姓名一致。"
+        else:
+            self.fields["verification_code"].required = False
         if role == User.Role.MAINTENANCE:
             account_field.required = False
             account_field.disabled = True
@@ -94,6 +118,8 @@ class RegistrationForm(UserCreationForm):
 
     def clean_username(self):
         username = self.cleaned_data.get("username", "")
+        if self.cleaned_data.get("role") == User.Role.STUDENT and User.objects.filter(username=username).exists():
+            raise ValidationError("该学号已有账号，不能重复注册或自动重绑，请联系管理员。")
         if self.cleaned_data.get("role") != User.Role.MAINTENANCE and username.lower().startswith("maint_"):
             raise ValidationError("此账号前缀由平台保留，请使用其他工号或账号。")
         if self.cleaned_data.get("role") == User.Role.MAINTENANCE:
@@ -105,7 +131,57 @@ class RegistrationForm(UserCreationForm):
             raise ValidationError("暂时无法生成账号，请重试。")
         return super().clean_username()
 
+    def clean(self):
+        data = super().clean()
+        if data.get("role") != User.Role.STUDENT:
+            return data
+        number = data.get("username", "")
+        name = (data.get("real_name") or "").strip()
+        data["real_name"] = name
+        if not number or not name:
+            return data
+        roster = StudentRosterEntry.objects.filter(student_number=number).first()
+        if roster is None or roster.name != name or not roster.active or roster.review_required:
+            self.add_error(
+                "username",
+                "学号、姓名与当前有效名单不匹配，或名单已停用/待复核，请联系管理员。",
+            )
+            return data
+        target = roster.reserved_email or data.get("email") or ""
+        target = normalize_email(target)
+        if not target:
+            self.add_error("email", "名单未预留邮箱，请填写可接收验证码的邮箱。")
+            return data
+        if not roster.reserved_email:
+            try:
+                validate_email(target)
+            except ValidationError:
+                self.add_error("email", "请输入有效的邮箱地址。")
+                return data
+        try:
+            validate_contact("email", target)
+        except ValidationError as error:
+            self.add_error("email", error)
+            return data
+        self.student_roster = roster
+        self.student_target_email = target
+        return data
+
+    def _get_validation_exclusions(self):
+        exclude = super()._get_validation_exclusions()
+        if (
+            self.cleaned_data.get("role") == User.Role.STUDENT
+            and self.student_roster is not None
+            and self.student_roster.reserved_email
+        ):
+            # The submitted email is a fallback only; the trusted reserved
+            # address is the target and has its own uniqueness check above.
+            exclude.add("email")
+        return exclude
+
     def save(self, commit=True):
+        if self.cleaned_data.get("role") == User.Role.STUDENT:
+            raise RuntimeError("学生账号必须通过名单核验和邮箱验证码服务创建。")
         user = super().save(commit=False)
         user.approval_status = {
             User.Role.STUDENT: User.ApprovalStatus.APPROVED,
@@ -127,6 +203,21 @@ class RegistrationForm(UserCreationForm):
             else:
                 raise IntegrityError("无法分配唯一维修账号，请重试。")
         return user
+
+
+class StudentCodeRequestForm(forms.Form):
+    username = forms.RegexField(
+        label="学号", regex=r"\A[0-9]{12}\Z",
+        error_messages=dict.fromkeys(
+            ("required", "invalid", "min_length", "max_length"),
+            RegistrationForm.STUDENT_NUMBER_ERROR,
+        ),
+    )
+    real_name = forms.CharField(label="姓名", max_length=50)
+    email = forms.CharField(
+        label="邮箱", required=False, max_length=254,
+        widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+    )
 
 
 class AccountAuthenticationForm(AuthenticationForm):

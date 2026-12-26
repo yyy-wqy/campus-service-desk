@@ -6,6 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import include, path, reverse
 
 from .models import LoginProtection, MaintenanceApplication, User
+from .test_registration_support import add_roster_entry, request_student_code
 from .urls import urlpatterns as account_urls
 
 
@@ -47,9 +48,19 @@ class RegistrationTests(TestCase):
             with self.subTest(role=role):
                 phone = f"1380013800{index}"
                 username = "202610150001" if role == "student" else role
+                extra = {}
+                if role == "student":
+                    add_roster_entry(username, "测试用户")
+                    extra = {
+                        "email": "student@example.com",
+                        "verification_code": request_student_code(
+                            self.client, student_number=username,
+                            name="测试用户", email="student@example.com",
+                        ),
+                    }
                 response = self.client.post(reverse("accounts:register"), self.payload(
                     username=username, role=role, phone=phone, approval_status="approved",
-                    is_staff="true", is_superuser="true", approval_reason="forged",
+                    is_staff="true", is_superuser="true", approval_reason="forged", **extra,
                 ), follow=True)
                 self.assertRedirects(response, reverse("accounts:login"))
                 user = User.objects.get(phone=phone)
@@ -94,7 +105,14 @@ class RegistrationTests(TestCase):
         self.assertFalse(User.objects.exists())
 
     def test_new_student_can_log_in(self):
-        self.client.post(reverse("accounts:register"), self.payload())
+        add_roster_entry("202610150001", "测试用户")
+        code = request_student_code(
+            self.client, student_number="202610150001", name="测试用户",
+            email="student@example.com",
+        )
+        self.assertRedirects(self.client.post(reverse("accounts:register"), self.payload(
+            email="student@example.com", verification_code=code,
+        )), reverse("accounts:login"))
         response = self.client.post(reverse("accounts:login"), {
             "username": "202610150001", "password": PASSWORD,
         }, follow=True)

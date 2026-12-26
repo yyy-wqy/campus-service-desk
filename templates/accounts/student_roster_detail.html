@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}名单条目 | 校园智办{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <h1>{{ entry.student_number }} · {{ entry.name }}</h1>
+  <p>学院：{{ entry.college|default:'未填写' }} · 专业：{{ entry.major|default:'未填写' }} · 班级：{{ entry.class_name|default:'未填写' }} · 年级：{{ entry.grade|default:'未填写' }}</p>
+  <div class="form-actions">
+    <a class="button button-secondary" href="{% url 'accounts:student_roster' %}">返回名单</a>
+    <a class="button button-primary" href="{% url 'accounts:student_roster_edit' entry.pk %}">编辑名单条目</a>
+  </div>
+</section>
+
+<section class="surface-card">
+  <h2>名单与注册状态</h2>
+  <p>预留邮箱：{{ entry.reserved_email|default:'未预留' }}</p>
+  <p>名单状态：{% if entry.review_required %}待人工复核{% elif not entry.active %}已停用{% else %}启用{% endif %}</p>
+  <p>注册状态：{{ registration_label }}</p>
+  {% if entry.review_required %}<p class="form-alert">异常/冒用待复核：{{ entry.review_reason }}</p>{% endif %}
+  {% if student %}
+    <p>关联账号：{{ student.username }} · {{ student.real_name|default:'未填写姓名' }} · {{ student.get_role_display }} · {{ student.get_approval_status_display }} · {% if student.is_active %}启用{% else %}已停用{% endif %}</p>
+    <p>账号邮箱：{{ student.email|default:'未绑定' }}</p>
+    <p class="field-help">修改名单不会自动更改已有账号的姓名、学号或邮箱，也不会自动重绑已有账号。</p>
+  {% endif %}
+  <form method="post" action="{% url 'accounts:student_roster_toggle' entry.pk %}" class="form-actions">
+    {% csrf_token %}
+    <input type="text" name="reason" maxlength="200" placeholder="状态变更说明（选填）" aria-label="状态变更说明">
+    <button class="button button-secondary" type="submit">{% if entry.active %}停用名单{% else %}恢复名单{% endif %}</button>
+  </form>
+</section>
+
+<section class="surface-card">
+  <h2>异常与冒用人工复核</h2>
+  <p class="field-help">登记异常后会暂停该名单的验证码发送和注册；如已注册，可选择同时停用关联学生账号。解除异常需填写复核结论。</p>
+  {% if entry.review_required %}
+    <form method="post" action="{% url 'accounts:student_roster_review' entry.pk %}" class="login-form">
+      {% csrf_token %}<input type="hidden" name="action" value="resolve">
+      <div class="field-group"><label for="resolve_reason">复核结论</label><div class="field-control"><textarea id="resolve_reason" name="reason" maxlength="1000" required></textarea></div></div>
+      {% if student and student.role == 'student' and not student.is_active %}
+        <p><label><input type="checkbox" name="enable_account" value="1"> 同时恢复关联学生账号</label></p>
+      {% endif %}
+      <button class="button button-primary" type="submit">解除异常标记</button>
+    </form>
+  {% else %}
+    <form method="post" action="{% url 'accounts:student_roster_review' entry.pk %}" class="login-form">
+      {% csrf_token %}<input type="hidden" name="action" value="open">
+      <div class="field-group"><label for="open_reason">异常或冒用情况说明</label><div class="field-control"><textarea id="open_reason" name="reason" maxlength="1000" required></textarea></div></div>
+      {% if student and student.role == 'student' and student.is_active %}
+        <p><label><input type="checkbox" name="disable_account" value="1"> 同时停用关联学生账号</label></p>
+      {% endif %}
+      <button class="button button-secondary" type="submit">登记异常并暂停注册</button>
+    </form>
+  {% endif %}
+</section>
+
+<section class="manage-section">
+  <h2>操作记录</h2>
+  <table class="data-table">
+    <thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for audit in audits %}
+      <tr><td>{{ audit.created_at|date:'Y-m-d H:i:s' }}</td><td>{{ audit.actor.username }}</td><td>{{ audit.get_action_display }}</td><td>{{ audit.detail }}</td></tr>
+    {% empty %}<tr><td colspan="4">暂无操作记录。</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

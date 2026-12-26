@@ -286,10 +286,10 @@ class RecoveryEmailTests(TestCase):
         self.assertFalse(default_token_generator.check_token(self.user, token))
 
     def test_registration_can_store_optional_recovery_email(self):
-        data = {"username": "202610200001", "role": "student", "real_name": "测试用户", "phone": "13800138000", "password1": OLD_PASSWORD, "password2": OLD_PASSWORD}
+        data = {"username": "teacher_recovery_2026", "role": "teacher", "real_name": "测试教师", "department": "测试学院", "phone": "13800138000", "password1": OLD_PASSWORD, "password2": OLD_PASSWORD}
         response = self.client.post(reverse("accounts:register"), {**data, "email": "invalid"})
         self.assertIn("email", response.context["form"].errors)
-        self.assertFalse(User.objects.filter(username="202610200001").exists())
+        self.assertFalse(User.objects.filter(username="teacher_recovery_2026").exists())
         response = self.client.post(reverse("accounts:register"), {**data, "email": "new@example.com"})
         self.assertRedirects(response, reverse("accounts:login"))
-        self.assertEqual(User.objects.get(username="202610200001").email, "new@example.com")
+        self.assertEqual(User.objects.get(username="teacher_recovery_2026").email, "new@example.com")

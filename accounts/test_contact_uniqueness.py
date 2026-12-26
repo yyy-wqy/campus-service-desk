@@ -10,6 +10,7 @@ from .contact_validation import EMAIL_IN_USE, PHONE_IN_USE
 from .forms import RegistrationForm
 from .models import User
 from .recovery_forms import RecoveryEmailForm
+from .test_registration_support import add_roster_entry, request_student_code
 
 
 PASSWORD = "Campus!Repair-2026"
@@ -26,6 +27,7 @@ class UniqueContactTests(TestCase):
             username="contact_other", password=PASSWORD,
             phone="13800138001", email="other@example.com", approval_status="approved",
         )
+        add_roster_entry("202610209999", "新用户")
 
     def payload(self, **extra):
         return {
@@ -68,7 +70,13 @@ class UniqueContactTests(TestCase):
         self.assertContains(response, 'value="202610209999"')
 
     def test_distinct_contacts_register_and_store_canonical_email(self):
-        response = self.client.post(reverse("accounts:register"), self.payload(email=" NEW@EXAMPLE.COM "))
+        code = request_student_code(
+            self.client, student_number="202610209999", name="新用户",
+            email=" NEW@EXAMPLE.COM ",
+        )
+        response = self.client.post(reverse("accounts:register"), self.payload(
+            email=" NEW@EXAMPLE.COM ", verification_code=code,
+        ))
         self.assertRedirects(response, reverse("accounts:login"))
         user = User.objects.get(username="202610209999")
         self.assertEqual((user.phone, user.email), ("13800138002", "new@example.com"))
@@ -78,7 +86,8 @@ class UniqueContactTests(TestCase):
     def test_omitted_email_can_be_shared_by_multiple_accounts(self):
         for index in (2, 3):
             response = self.client.post(reverse("accounts:register"), self.payload(
-                username=f"20261020999{index}", phone=f"1380013800{index}", email="",
+                role="teacher", username=f"teacher_omit_{index}",
+                phone=f"1380013800{index}", email="",
             ))
             self.assertRedirects(response, reverse("accounts:login"))
         self.assertEqual(User.objects.filter(email="").count(), 2)
@@ -111,15 +120,24 @@ class UniqueContactTests(TestCase):
     def test_registration_race_returns_field_error_instead_of_server_error(self):
         # Simulate passing advisory validation just before another request claims
         # the contact. Keep the real unique database index active.
+        code = request_student_code(
+            self.client, student_number="202610209999", name="新用户",
+            email="new@example.com",
+        )
         with patch.object(RegistrationForm, "clean_phone", lambda form: form.cleaned_data["phone"]), patch.object(User, "validate_constraints"):
             self.assert_registration_conflict(
-                self.payload(phone=self.owner.phone), "phone", PHONE_IN_USE
+                self.payload(phone=self.owner.phone, verification_code=code),
+                "phone", PHONE_IN_USE,
             )
 
     def test_unrelated_database_errors_are_not_misreported_as_contact_conflicts(self):
-        with patch.object(RegistrationForm, "save", side_effect=IntegrityError("unrelated")):
+        code = request_student_code(
+            self.client, student_number="202610209999", name="新用户",
+            email="new@example.com",
+        )
+        with patch("accounts.views.create_student_account", side_effect=IntegrityError("unrelated")):
             with self.assertRaises(IntegrityError):
-                self.client.post(reverse("accounts:register"), self.payload())
+                self.client.post(reverse("accounts:register"), self.payload(verification_code=code))
         self.assertEqual(User.objects.count(), 2)
 
     def test_binding_cannot_claim_another_users_email_but_allows_own_address(self):

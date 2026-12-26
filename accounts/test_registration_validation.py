@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from .forms import RegistrationForm
 from .models import User
+from .test_registration_support import add_roster_entry, request_student_code
 
 
 PASSWORD = "Campus!Repair-2026"
@@ -77,8 +78,18 @@ class RegistrationFormatTests(TestCase):
             ("maintenance", "repair_01"),
         )):
             with self.subTest(role=role):
+                extra = {}
+                if role == "student":
+                    add_roster_entry(username, "测试用户")
+                    extra = {
+                        "email": "student@example.com",
+                        "verification_code": request_student_code(
+                            self.client, student_number=username, name="测试用户",
+                            email="student@example.com",
+                        ),
+                    }
                 response = self.client.post(reverse("accounts:register"), self.payload(
-                    role=role, username=username, phone=f"0000000000{index}",
+                    role=role, username=username, phone=f"0000000000{index}", **extra,
                 ))
                 self.assertRedirects(response, reverse("accounts:login"))
                 user = User.objects.get(phone=f"0000000000{index}")

@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from .contact_validation import EMAIL_IN_USE, PHONE_IN_USE
 from .models import User
+from .test_registration_support import add_roster_entry, request_student_code
 
 
 PASSWORD = "Campus!Repair-2026"
@@ -33,6 +34,7 @@ class RegistrationIntegrationTests(TestCase):
         User.objects.create_user(
             username="existing", phone="00000000001", email="owner@example.com",
         )
+        add_roster_entry("202611040001", "组合测试")
         for role in ("student", "teacher", "maintenance"):
             for data, field, message in (
                 ({"phone": "00000000001"}, "phone", PHONE_IN_USE),
@@ -50,8 +52,17 @@ class RegistrationIntegrationTests(TestCase):
                     self.assertNotIn(SESSION_KEY, self.client.session)
 
     def test_formatted_registration_email_reset_login_and_logout(self):
-        response = self.client.post(reverse("accounts:register"), self.payload())
+        add_roster_entry("202611040001", "组合测试")
+        code = request_student_code(
+            self.client, student_number="202611040001", name="组合测试",
+            email="student@example.com",
+        )
+        response = self.client.post(
+            reverse("accounts:register"),
+            self.payload(verification_code=code),
+        )
         self.assertRedirects(response, reverse("accounts:login"))
+        mail.outbox.clear()
         user = User.objects.get(username="202611040001")
         self.assertEqual((user.phone, user.email), ("00000000001", "student@example.com"))
         response = self.client.post(reverse("accounts:password_reset"), {
