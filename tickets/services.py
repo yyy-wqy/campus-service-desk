@@ -285,7 +285,9 @@ def _active_department_for_update(department):
     return current
 
 
-def _eligible_worker_for_update(worker, department):
+def _eligible_worker_for_update(worker, department, ticket):
+    from .recommendations import current_rule, matching_workers
+
     worker = (
         User.objects.select_for_update()
         .filter(pk=getattr(worker, "pk", None))
@@ -297,6 +299,8 @@ def _eligible_worker_for_update(worker, department):
         )
     if not department.members.filter(pk=worker.pk).exists():
         raise ValidationError({"worker": "维修人员须是所选承办部门的成员。"})
+    if not matching_workers(User.objects.filter(pk=worker.pk), current_rule(ticket)).exists():
+        raise ValidationError({"worker": "此人员当前不可接单，或技能及有效资质不符合最新规则。"})
     return worker
 
 
@@ -312,18 +316,18 @@ def department_metadata(ticket):
     return {"department_id": ticket.department_id, "department_name": ticket.department_name_snapshot}
 
 
-def record_assignment(ticket, manager, old_status, description):
+def record_assignment(ticket, manager, old_status, description, basis=None):
     worker = ticket.current_assignee
     TicketHistory.objects.create(
         ticket=ticket, actor=manager, event_type=TicketHistory.EventType.ASSIGNED,
         from_status=old_status, to_status=ticket.status,
         description=f"{description}{worker.real_name or worker.username}（{worker.username}）。",
-        metadata={**assignment_metadata(worker), **department_metadata(ticket),
+        metadata={**(basis or {}), **assignment_metadata(worker), **department_metadata(ticket),
                   "version": ticket.repair_version},
     )
 
 
-def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=None):
+def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=None, selection_reason=""):
     """Accept into the department queue or accept and assign in one transaction."""
     from .repair_services import RepairConflict, _check_version, require_repair_unfrozen
 
@@ -336,7 +340,9 @@ def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=
             if locked.status != Ticket.Status.PENDING_ACCEPTANCE or locked.current_assignee_id is not None:
                 raise RepairConflict("只有无人处理的待受理工单可以受理。")
             target = _active_department_for_update(department or locked.fault_category.suggested_department)
-            current_worker = _eligible_worker_for_update(worker, target) if worker is not None else None
+            current_worker = _eligible_worker_for_update(worker, target, locked) if worker is not None else None
+            from .recommendations import assignment_basis
+            basis = assignment_basis(locked, target, manager, current_worker, selection_reason)
             old_status = locked.status
             locked.status = Ticket.Status.PENDING_WORK
             locked.department = target
@@ -358,7 +364,7 @@ def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=
                           "version": locked.repair_version},
             )
             if current_worker:
-                record_assignment(locked, manager, old_status, "首次分派给维修人员：")
+                record_assignment(locked, manager, old_status, "首次分派给维修人员：", basis)
             return locked
 
     return _run_ticket_operation(operation)
