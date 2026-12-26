@@ -299,6 +299,40 @@ class StudentRosterAdminTests(TestCase):
         self.assertTrue(entry.review_required)
         self.assertEqual(entry.review_reason, "并发登记")
 
+    def test_manual_edit_rechecks_linked_student_inside_save_transaction(self):
+        # The student registers after the admin form has validated (so the
+        # form-level renumber check saw no account) but before the save
+        # transaction runs. Registration does not change the roster version,
+        # so only the in-transaction recheck can stop the renumber.
+        entry = StudentRosterEntry.objects.create(student_number="000000000074", name="原姓名")
+        self.login_admin()
+        edit_url = reverse("accounts:student_roster_edit", args=[entry.pk])
+        page = self.client.get(edit_url)
+        posted_version = page.context["form"]["version"].value()
+
+        from .roster_forms import StudentRosterEntryForm
+        original_clean = StudentRosterEntryForm.clean_student_number
+
+        def clean_then_register(form):
+            number = original_clean(form)
+            User.objects.create_user(
+                username=entry.student_number, password=PASSWORD,
+                role="student", approval_status="approved",
+            )
+            return number
+
+        with patch.object(
+            StudentRosterEntryForm, "clean_student_number", clean_then_register,
+        ):
+            response = self.client.post(edit_url, {
+                "student_number": "000000000075", "name": "原姓名",
+                "active": "on", "version": posted_version,
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "已关联学生账号的名单不能更改学号")
+        entry.refresh_from_db()
+        self.assertEqual(entry.student_number, "000000000074")
+
     def test_manual_save_does_not_write_review_fields_from_a_stale_object(self):
         entry = StudentRosterEntry.objects.create(student_number="000000000072", name="原姓名")
         stale = StudentRosterEntry.objects.get(pk=entry.pk)

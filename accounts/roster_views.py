@@ -179,6 +179,30 @@ def roster_edit(request, pk):
                 # Compare with the version the edit page was rendered from,
                 # not with a timestamp read just now inside this POST.
                 form.add_error(None, "名单条目已被其他操作修改，请刷新后重试。")
+            elif (
+                form.cleaned_data["student_number"] != current.student_number
+                and User.objects.filter(
+                    username=current.student_number, role=User.Role.STUDENT,
+                ).exists()
+            ):
+                # Registration locks this roster row too, so a student who
+                # registered after form validation but before this save is
+                # visible here. Renumbering now would orphan that account;
+                # the version check cannot see it because registration does
+                # not touch the roster entry.
+                form.add_error(
+                    "student_number",
+                    "已关联学生账号的名单不能更改学号，以免账号失联；请先处理关联账号。",
+                )
+            elif (
+                form.cleaned_data["student_number"] != current.student_number
+                and User.objects.filter(
+                    username=form.cleaned_data["student_number"],
+                ).exists()
+            ):
+                form.add_error(
+                    "student_number", "该学号已被其他账号使用，请先核实。",
+                )
             else:
                 save_manual_roster_entry(
                     current, form.cleaned_data, request.user, creating=False, old_values=old_values,
