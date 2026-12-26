@@ -63,12 +63,14 @@ def ticket_statistics(*, start_date=None, end_date=None, department=None, export
     tickets = filter_creation_dates(Ticket.objects.all(), start_date=start_date, end_date=end_date)
     starts = TicketHistory.objects.filter(ticket_id=OuterRef("pk"), metadata__action="start").order_by("created_at")
     results = RepairResult.objects.filter(ticket_id=OuterRef("pk")).order_by("-created_at")
+    # Export queries never fetch personal names or login identifiers.
+    display_fields = () if export else ("current_assignee__real_name", "current_assignee__username")
     rows = filter_ticket_department(tickets, department).order_by().annotate(
         first_start=Subquery(starts.values("created_at")[:1]),
         last_result=Subquery(results.values("created_at")[:1]),
     ).values("status", "created_at", "cancellation_pending", "building_name_snapshot",
              "category_name_snapshot", "department_id", "department_name_snapshot",
-             "current_assignee_id", "current_assignee__real_name", "current_assignee__username",
+             "current_assignee_id", *display_fields,
              "first_start", "last_result", "rating__stars")
     overall = Metrics()
     buildings, categories, departments, workers = Counter(), Counter(), Counter(), Counter()
@@ -80,11 +82,13 @@ def ticket_statistics(*, start_date=None, end_date=None, department=None, export
         categories[category] += 1
         departments[(row["department_id"], row["department_name_snapshot"] or "未确定部门")] += 1
         worker = row["current_assignee_id"]
-        if worker:
+        if not worker:
+            workers["未分派"] += 1
+        elif export:
+            workers[f"维修员 #{worker}"] += 1
+        else:
             worker_name = row["current_assignee__real_name"] or row["current_assignee__username"]
             workers[f"{worker_name}（#{worker}）" if worker_name else f"维修员 #{worker}"] += 1
-        else:
-            workers["未分派"] += 1
         if export:
             day = row["created_at"].astimezone(BUSINESS_ZONE).date()
             grouped[(day, building, category)].add(row)

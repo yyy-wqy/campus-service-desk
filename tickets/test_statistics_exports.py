@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from .cancellations import submit_cancellation
 from .models import ExportAudit, StatisticsExport
 from .rating_services import hide_comment, submit_rating
 from .repair_services import confirm_repair_result, start_repair, submit_repair_result
@@ -47,6 +48,25 @@ class ExportTests(TicketFixtureMixin, TestCase):
         self.client.force_login(self.admin)
         User.objects.filter(pk=self.admin.pk).update(role="teacher")
         self.assertEqual(self.client.get(link).status_code, 403)
+
+    def test_download_identifies_workers_only_by_id_even_without_real_name(self):
+        for worker, name in ((self.maintenance, ""), (self.other_maintenance, "示例维修员")):
+            User.objects.filter(pk=worker.pk).update(real_name=name)
+            accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin, worker=worker)
+        self.create_valid_ticket()
+        page = self.client.get(reverse("core:statistics"), self.params)
+        self.assertContains(page, f"示例维修员（#{self.other_maintenance.pk}）")
+        response = self.client.post(self.url, self.params, follow=True)
+        self.assertEqual(response.status_code, 200)
+        data = response.content.decode("utf-8-sig")
+        for private_text in (self.maintenance.username, self.other_maintenance.username, "示例维修员"):
+            self.assertNotIn(private_text, data)
+        rows = csv.reader(io.StringIO(data))
+        self.assertCountEqual(
+            [(row[5], row[6]) for row in rows if row[0] == "维修人员"],
+            [(f"维修员 #{self.maintenance.pk}", "1"),
+             (f"维修员 #{self.other_maintenance.pk}", "1"), ("未分派", "1")],
+        )
 
     def test_limits_expiry_and_retry(self):
         self.assertEqual(self.client.post(self.url, {"start_date": "bad"}).status_code, 400)
@@ -112,6 +132,30 @@ class ExportTests(TicketFixtureMixin, TestCase):
         self.assertEqual(overall["满意度"], "5.0")
         self.assertEqual(overall["评价数"], "1")
         self.assertEqual(overall["完成率"], "100.00%")
+
+    def test_daily_group_includes_rework_wait_and_pending_cancellation(self):
+        ticket = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin,
+                                          worker=self.maintenance)
+        start = timezone.now()
+        with patch("django.utils.timezone.now", return_value=start):
+            ticket = start_repair(ticket_id=ticket.pk, actor=self.maintenance, version=ticket.repair_version)
+        for hour, decision in ((1, "unresolved"), (4, "resolved")):
+            with patch("django.utils.timezone.now", return_value=start + timedelta(hours=hour)):
+                ticket = submit_repair_result(ticket_id=ticket.pk, actor=self.maintenance,
+                                              version=ticket.repair_version, content="维修记录")
+            result = ticket.repair_results.order_by("-round_number").first()
+            with patch("django.utils.timezone.now", return_value=start + timedelta(hours=hour + 1)):
+                ticket = confirm_repair_result(ticket_id=ticket.pk, actor=self.student, result_id=result.pk,
+                                               version=ticket.repair_version, decision=decision, reason="复核结果")
+        queued = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin, worker=None)
+        submit_cancellation(ticket=queued, actor=self.student)
+        response = self.client.post(self.url, self.params, follow=True)
+        rows = csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")))
+        group, = [row for row in rows if row["汇总维度"] == "创建日分组"]
+        self.assertEqual(group["工单数"], "2")
+        self.assertEqual(group["取消待审"], "1")
+        self.assertEqual(group["完成率"], "50.00%")
+        self.assertEqual(group["平均维修时长（小时）"], "4.00")
 
     def test_baseline_metrics(self):
         metric = Metrics()
