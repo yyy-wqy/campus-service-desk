@@ -179,6 +179,7 @@ def ticket_detail_context(
     if can_manage_ticket(user):
         context.update(
             {
+                "recommendation_history": ticket.recommendations.select_related("department").order_by("-pk"),
                 "can_transfer": can_transfer_ticket(user, ticket),
                 "transfer_form": TicketTransferForm(ticket=ticket, auto_id="transfer_%s"),
                 "priority_form": TicketPriorityForm(
@@ -372,3 +373,26 @@ def cancellation_review(request, application_id):
             messages.success(request, "取消申请审核已保存。")
             return redirect("tickets:cancellations")
     return render(request, "tickets/cancellation_form.html", {"ticket": application.ticket, "application": application, "form": form})
+
+
+@login_required
+@require_POST
+def recommend(request, pk):
+    from locations.models import MaintenanceDepartment
+    from .recommendations import record_recommendation
+
+    ticket, denied = _admin_ticket_or_forbidden(request, pk)
+    if denied:
+        return denied
+    if ticket.cancellation_pending or ticket.status not in {
+        Ticket.Status.PENDING_ACCEPTANCE, Ticket.Status.PENDING_WORK, Ticket.Status.IN_PROGRESS,
+    }:
+        messages.error(request, "此工单当前无法分派。")
+    else:
+        department_id = request.POST.get("department", "")
+        if not department_id.isdecimal() or len(department_id) > 18:
+            messages.error(request, "请选择有效部门。")
+        else:
+            department = get_object_or_404(MaintenanceDepartment, pk=department_id, is_active=True)
+            record_recommendation(ticket, department, request.user)
+    return redirect("tickets:detail", pk=pk)

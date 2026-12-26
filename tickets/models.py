@@ -1,3 +1,4 @@
+from accounts.models import MaintenanceMaterial
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -505,3 +506,31 @@ class RatingModeration(RepairRecord):
     class Meta(RepairRecord.Meta):
         abstract = False
         constraints = [models.CheckConstraint(condition=~models.Q(reason=""), name="rating_hide_reason_required")]
+
+class DispatchRule(models.Model):
+    category = models.ForeignKey("locations.FaultCategory", on_delete=models.PROTECT, verbose_name="故障类别")
+    code = models.CharField("所需资质", max_length=30, choices=MaintenanceMaterial.Code.choices)
+    skill = models.CharField("所需技能关键词", max_length=80)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "推荐规则版本"
+
+
+class WorkerAvailability(models.Model):
+    worker = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                  limit_choices_to={"role": "maintenance"}, verbose_name="维修人员")
+    accepting = models.BooleanField("允许接单", default=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "维修接单状态"
+
+
+class RecommendationSnapshot(models.Model):
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name="recommendations")
+    department = models.ForeignKey("locations.MaintenanceDepartment", on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    rule = models.ForeignKey(DispatchRule, null=True, on_delete=models.PROTECT)
+    candidates = models.JSONField(default=list)
+    explanation = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
