@@ -1,28 +1,25 @@
 from django.contrib import messages
 from django.contrib.auth.views import LoginView, LogoutView
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .forms import PortalAuthenticationForm, RegistrationForm, StudentCodeRequestForm
-from .models import User
-from .contact_validation import EMAIL_IN_USE, add_contact_conflict_errors
+from .models import StudentRosterEntry, User
+from .contact_validation import add_contact_conflict_errors, validate_contact
 from .database_retry import retry_sqlite_lock
-from .student_registration import create_student_account, request_student_code
+from .student_registration import (
+    STUDENT_REGISTRATION_GENERIC_ERROR,
+    create_student_account,
+    request_student_code,
+)
 
 GENERIC_CODE_MESSAGE = (
     "如学号、姓名与有效名单匹配，验证码将发送至预留邮箱或您填写的邮箱。"
     "验证码 5 分钟内有效；如未收到，请稍后重试或联系管理员人工复核。"
 )
-STUDENT_REGISTRATION_ERRORS = {
-    "roster_unavailable": ("username", "学号、姓名与当前有效名单不匹配，或名单已停用/待复核，请联系管理员。"),
-    "account_exists": ("username", "该学号已有账号，不能重复注册或自动重绑，请联系管理员。"),
-    "email_missing": ("email", "名单未预留邮箱，请填写可接收验证码的邮箱。"),
-    "email_invalid": ("email", "邮箱格式无效。"),
-    "email_conflict": ("email", EMAIL_IN_USE),
-    "code_invalid": ("verification_code", "验证码无效、已过期或尝试次数过多，请重新获取。"),
-}
 
 
 def _welcome_registered_user(request, user):
@@ -70,23 +67,33 @@ def register(request):
                     code=form.cleaned_data.get("verification_code") or "",
                 )
             except IntegrityError:
-                conflict = add_contact_conflict_errors(form)
+                conflict = False
                 username = form.cleaned_data.get("username")
                 if username and User.objects.filter(username__iexact=username).exists():
-                    form.add_error("username", "该学号已有账号，不能重复注册或自动重绑，请联系管理员。")
+                    form.add_error(None, STUDENT_REGISTRATION_GENERIC_ERROR)
                     conflict = True
                 target = getattr(form, "student_target_email", "")
-                if target and User.objects.filter(email__iexact=target).exists():
-                    form.add_error("email", EMAIL_IN_USE)
+                if target and (
+                    User.objects.filter(email__iexact=target).exists()
+                    or StudentRosterEntry.objects.filter(reserved_email__iexact=target).exclude(
+                        student_number=username,
+                    ).exists()
+                ):
+                    form.add_error(None, STUDENT_REGISTRATION_GENERIC_ERROR)
+                    conflict = True
+                try:
+                    validate_contact("phone", form.cleaned_data["phone"])
+                except ValidationError as phone_error:
+                    form.add_error("phone", phone_error)
                     conflict = True
                 if not conflict:
                     raise
             else:
                 if user is None:
-                    field, message = STUDENT_REGISTRATION_ERRORS.get(
-                        error, ("username", "注册失败，请核对信息后重试。"),
-                    )
-                    form.add_error(field, message)
+                    # Keep roster/account availability and a wrong/expired code
+                    # indistinguishable. Only input-format errors are surfaced
+                    # separately by the form before this service is called.
+                    form.add_error(None, STUDENT_REGISTRATION_GENERIC_ERROR)
                 else:
                     _welcome_registered_user(request, user)
                     return redirect("accounts:login")

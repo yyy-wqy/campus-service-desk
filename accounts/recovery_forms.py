@@ -58,7 +58,11 @@ class RecoveryEmailForm(forms.Form):
         super().__init__(*args, **kwargs)
 
     def clean_email(self):
-        return validate_contact("email", self.cleaned_data["email"], self.user.pk)
+        allow = self.user.username if self.user.role == User.Role.STUDENT else None
+        return validate_contact(
+            "email", self.cleaned_data["email"], self.user.pk,
+            allow_reserved_for_username=allow,
+        )
 
     def clean_current_password(self):
         password = self.cleaned_data["current_password"]

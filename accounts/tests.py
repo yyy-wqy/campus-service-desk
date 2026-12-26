@@ -6,6 +6,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import include, path, reverse
 
 from .models import LoginProtection, MaintenanceApplication, User
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
 from .test_registration_support import add_roster_entry, request_student_code
 from .urls import urlpatterns as account_urls
 
@@ -31,7 +32,7 @@ class RegistrationTests(TestCase):
     def payload(self, **extra):
         return {
             "username": "202610150001", "real_name": "测试用户", "department": "测试部门",
-            "phone": "13800138000", "role": "student",
+            "phone": "13800138000", "role": "student", "verification_code": "123456",
             "password1": PASSWORD, "password2": PASSWORD, **extra,
         }
 
@@ -90,7 +91,10 @@ class RegistrationTests(TestCase):
     def test_duplicate_username_is_rejected(self):
         User.objects.create_user(username="202610150001", password=PASSWORD)
         response = self.client.post(reverse("accounts:register"), self.payload())
-        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
+        self.assertNotIn("username", response.context["form"].errors)
         self.assertEqual(User.objects.count(), 1)
 
     def test_invalid_passwords_and_missing_details_do_not_create_accounts(self):

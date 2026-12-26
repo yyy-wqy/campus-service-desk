@@ -118,6 +118,11 @@ def describe_entry_changes(old_values, new_values):
         old, new = old_values.get(field, ""), new_values.get(field, "")
         if old != new:
             parts.append(f"{FIELD_LABELS[field]}：{old or '空'} → {new or '空'}")
+    if (
+        "active" in old_values and "active" in new_values
+        and old_values["active"] != new_values["active"]
+    ):
+        parts.append("启用：" + ("否 → 是" if new_values["active"] else "是 → 否"))
     return "；".join(parts) or "无字段变化"
 
 
@@ -140,10 +145,20 @@ def save_manual_roster_entry(entry, cleaned, actor, *, creating, old_values=None
     old_values = {} if creating else (old_values if old_values is not None else _entry_values(entry))
     for field in ROSTER_FIELDS:
         setattr(entry, field, cleaned[field])
+    if "active" in cleaned:
+        entry.active = cleaned["active"]
     with transaction.atomic():
-        entry.save()
+        if creating:
+            entry.save()
+        else:
+            # Do not write review_required/review_reason from a possibly stale
+            # object. An incident or review started concurrently must survive.
+            entry.save(update_fields=[*ROSTER_FIELDS, "active", "updated_at"])
         action = StudentRosterAudit.Action.CREATE if creating else StudentRosterAudit.Action.UPDATE
-        detail = "新增学院名单。" if creating else describe_entry_changes(old_values, _entry_values(entry))
+        new_values = _entry_values(entry)
+        if "active" in old_values:
+            new_values["active"] = entry.active
+        detail = "新增学院名单。" if creating else describe_entry_changes(old_values, new_values)
         log_roster_action(entry=entry, actor=actor, action=action, detail=detail)
     return entry
 
@@ -306,20 +321,15 @@ def import_roster_workbook(actor, uploaded_file):
             cleaned, row_errors = validate_roster_raw(raw)
             number = cleaned["student_number"]
             email = cleaned["reserved_email"]
-            if number:
-                if number in seen_numbers:
-                    row_errors["student_number"] = (
-                        f"学号在本次导入中重复（第 {seen_numbers[number]} 行已出现）。"
-                    )
-                else:
-                    seen_numbers[number] = row_number
-            if email:
-                if email in seen_emails:
-                    row_errors["reserved_email"] = (
-                        f"预留邮箱在本次导入中重复（第 {seen_emails[email]} 行已出现）。"
-                    )
-                else:
-                    seen_emails[email] = row_number
+            if not row_errors and number and number in seen_numbers:
+                row_errors["student_number"] = (
+                    f"学号在本次导入中重复（第 {seen_numbers[number]} 行已出现）。"
+                )
+            if not row_errors and email and email in seen_emails:
+                row_errors["reserved_email"] = (
+                    f"预留邮箱在本次导入中重复（第 {seen_emails[email]} 行已出现）。"
+                )
+            if not row_errors and email:
                 owner = email_owners.get(email)
                 if owner is not None and owner != number:
                     row_errors["reserved_email"] = "该预留邮箱已被其他名单条目使用。"
@@ -335,6 +345,11 @@ def import_roster_workbook(actor, uploaded_file):
                 })
                 continue
 
+            # Only a fully accepted row reserves its number/email against later
+            # rows. An earlier invalid row must not make a valid row a duplicate.
+            seen_numbers[number] = row_number
+            if email:
+                seen_emails[email] = row_number
             existing = existing_entries.get(number)
             if existing is None:
                 with transaction.atomic():
@@ -356,7 +371,7 @@ def import_roster_workbook(actor, uploaded_file):
                     with transaction.atomic():
                         for field in ROSTER_FIELDS:
                             setattr(existing, field, cleaned[field])
-                        existing.save()
+                        existing.save(update_fields=[*ROSTER_FIELDS, "updated_at"])
                         log_roster_action(
                             entry=existing, actor=actor,
                             action=StudentRosterAudit.Action.IMPORT_UPDATE,

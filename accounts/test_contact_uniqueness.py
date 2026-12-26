@@ -10,6 +10,7 @@ from .contact_validation import EMAIL_IN_USE, PHONE_IN_USE
 from .forms import RegistrationForm
 from .models import User
 from .recovery_forms import RecoveryEmailForm
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
 from .test_registration_support import add_roster_entry, request_student_code
 
 
@@ -32,7 +33,7 @@ class UniqueContactTests(TestCase):
     def payload(self, **extra):
         return {
             "username": "202610209999", "role": "student", "real_name": "新用户", "department": "测试部门",
-            "phone": "13800138002", "email": "new@example.com",
+            "phone": "13800138002", "email": "new@example.com", "verification_code": "123456",
             "password1": PASSWORD, "password2": PASSWORD, **extra,
         }
 
@@ -54,16 +55,23 @@ class UniqueContactTests(TestCase):
                 )
 
     def test_email_is_unique_regardless_of_case_or_outer_spaces(self):
-        for email in ("owner@example.com", "OWNER@EXAMPLE.COM", " Owner@Example.com "):
+        for index, email in enumerate(("owner@example.com", "OWNER@EXAMPLE.COM", " Owner@Example.com ")):
             with self.subTest(email=email):
-                self.assert_registration_conflict(self.payload(email=email), "email", EMAIL_IN_USE)
+                self.assert_registration_conflict(
+                    self.payload(role="teacher", username=f"email_conflict_{index}", email=email),
+                    "email", EMAIL_IN_USE,
+                )
 
-    def test_both_errors_are_near_fields_and_preserve_nonpassword_values(self):
+    def test_student_account_availability_is_reported_as_one_generic_error(self):
         response = self.assert_registration_conflict(
             self.payload(phone=self.owner.phone, email="OWNER@example.com"), "phone", PHONE_IN_USE
         )
-        self.assertEqual(response.context["form"].errors["email"], [EMAIL_IN_USE])
-        for field in ("phone", "email"):
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
+        self.assertNotIn("email", response.context["form"].errors)
+        self.assertContains(response, STUDENT_REGISTRATION_GENERIC_ERROR)
+        for field in ("phone",):
             self.assertIn(str(response.context["form"][field].errors), response.content.decode())
         self.assertContains(response, 'value="OWNER@example.com"')
         self.assertContains(response, f'value="{self.owner.phone}"')
@@ -139,6 +147,40 @@ class UniqueContactTests(TestCase):
             with self.assertRaises(IntegrityError):
                 self.client.post(reverse("accounts:register"), self.payload(verification_code=code))
         self.assertEqual(User.objects.count(), 2)
+
+    def test_teacher_and_maintenance_cannot_take_roster_reserved_email(self):
+        add_roster_entry("202610209998", "预留学生", reserved_email="reserved@example.com")
+        for role, phone in (("teacher", "13900139001"), ("maintenance", "13900139002")):
+            with self.subTest(role=role):
+                response = self.client.post(reverse("accounts:register"), self.payload(
+                    role=role, username=f"reserved_{role}", phone=phone,
+                    email=" RESERVED@EXAMPLE.COM ",
+                ))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["form"].errors["email"], [EMAIL_IN_USE])
+                self.assertFalse(User.objects.filter(email="reserved@example.com").exists())
+        self.assertEqual(User.objects.count(), 2)
+
+    def test_recovery_email_cannot_take_other_roster_reserved_email_but_owner_can_use_own(self):
+        add_roster_entry("202610209997", "预留本人", reserved_email="own-reserved@example.com")
+        add_roster_entry("202610209996", "另一个人", reserved_email="another-reserved@example.com")
+        owner = User.objects.create_user(
+            username="202610209997", password=PASSWORD, role="student", approval_status="approved",
+        )
+        self.client.force_login(self.other)
+        response = self.client.post(reverse("accounts:recovery_email"), {
+            "email": "ANOTHER-RESERVED@EXAMPLE.COM", "current_password": PASSWORD,
+        })
+        self.assertEqual(response.context["form"].errors["email"], [EMAIL_IN_USE])
+        self.other.refresh_from_db()
+        self.assertEqual(self.other.email, "other@example.com")
+        self.client.force_login(owner)
+        response = self.client.post(reverse("accounts:recovery_email"), {
+            "email": "OWN-RESERVED@EXAMPLE.COM", "current_password": PASSWORD,
+        })
+        self.assertRedirects(response, reverse("accounts:recovery_email"))
+        owner.refresh_from_db()
+        self.assertEqual(owner.email, "own-reserved@example.com")
 
     def test_binding_cannot_claim_another_users_email_but_allows_own_address(self):
         self.client.force_login(self.other)

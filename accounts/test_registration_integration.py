@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from .contact_validation import EMAIL_IN_USE, PHONE_IN_USE
 from .models import User
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
 from .test_registration_support import add_roster_entry, request_student_code
 
 
@@ -26,7 +27,7 @@ class RegistrationIntegrationTests(TestCase):
     def payload(self, **extra):
         return {
             "username": "202611040001", "role": "student", "real_name": "组合测试", "department": "测试部门",
-            "phone": "00000000001", "email": "student@example.com",
+            "phone": "00000000001", "email": "student@example.com", "verification_code": "123456",
             "password1": PASSWORD, "password2": PASSWORD, **extra,
         }
 
@@ -46,7 +47,14 @@ class RegistrationIntegrationTests(TestCase):
                         role=role, username=username, **data,
                     ))
                     self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.context["form"].errors[field], [message])
+                    if role == "student" and field == "email":
+                        self.assertEqual(
+                            response.context["form"].errors["__all__"],
+                            [STUDENT_REGISTRATION_GENERIC_ERROR],
+                        )
+                        self.assertNotIn("email", response.context["form"].errors)
+                    else:
+                        self.assertEqual(response.context["form"].errors[field], [message])
                     self.assertNotIn("username", response.context["form"].errors)
                     self.assertEqual(User.objects.count(), 1)
                     self.assertNotIn(SESSION_KEY, self.client.session)

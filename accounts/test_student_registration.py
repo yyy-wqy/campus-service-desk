@@ -7,6 +7,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from .models import RegistrationEmailCode, StudentRosterEntry, User
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
 from .test_registration_support import (
     add_roster_entry,
     request_student_code,
@@ -53,14 +54,14 @@ class StudentRegistrationTests(TestCase):
         self.assertEqual(mail.outbox[0].to, ["reserved@example.invalid"])
         code = re.search(r"[0-9]{6}", mail.outbox[0].body)[0]
         response = self.client.post(reverse("accounts:register"), student_payload(
-            "000000000102", "虚构乙", "13800138102", PASSWORD, code, email="not-an-email",
+            "000000000102", "虚构乙", "13800138102", PASSWORD, code, email="attacker@example.invalid",
         ))
         self.assertRedirects(response, reverse("accounts:login"))
         self.assertEqual(
             User.objects.get(username="000000000102").email, "reserved@example.invalid",
         )
 
-    def test_self_email_is_validated_only_when_no_reserved_email_exists(self):
+    def test_self_email_format_is_validated_as_user_input(self):
         add_roster_entry("000000000108", "虚构辛")
         response = self.client.post(reverse("accounts:register"), {
             "action": "send_code", "role": "student",
@@ -104,6 +105,68 @@ class StudentRegistrationTests(TestCase):
                 self.assertEqual(len(mail.outbox), 0)
         self.assertEqual(RegistrationEmailCode.objects.count(), 0)
 
+    def test_self_provided_email_cannot_use_another_rosters_reserved_email(self):
+        add_roster_entry("000000000131", "虚构甲")
+        add_roster_entry("000000000132", "虚构乙", reserved_email="taken@example.invalid")
+        self.assertIsNone(self.request_code("000000000131", "虚构甲", "taken@example.invalid"))
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(RegistrationEmailCode.objects.count(), 0)
+
+    def test_final_registration_failures_are_indistinguishable(self):
+        add_roster_entry("000000000134", "正确姓名")
+        add_roster_entry("000000000135", "停用学生", active=False)
+        add_roster_entry("000000000136", "复核学生", review_required=True)
+        add_roster_entry("000000000137", "已注册学生")
+        User.objects.create_user(
+            username="000000000137", password=PASSWORD, role="student",
+            approval_status="approved", phone="13900139001", email="existing-account@example.invalid",
+        )
+        add_roster_entry("000000000138", "邮箱冲突")
+        User.objects.create_user(
+            username="existing-email-user", password=PASSWORD,
+            phone="13900139002", email="used@example.invalid",
+        )
+        add_roster_entry("000000000139", "预留冲突")
+        add_roster_entry("000000000140", "他人预留", reserved_email="held@example.invalid")
+        add_roster_entry("000000000141", "无邮箱")
+        add_roster_entry("000000000142", "有效名单学生")
+        cases = (
+            ("000000000133", "名单外学生", "case@example.invalid"),
+            ("000000000134", "错误姓名", "case@example.invalid"),
+            ("000000000135", "停用学生", "case@example.invalid"),
+            ("000000000136", "复核学生", "case@example.invalid"),
+            ("000000000137", "已注册学生", "case@example.invalid"),
+            ("000000000138", "邮箱冲突", "used@example.invalid"),
+            ("000000000139", "预留冲突", "held@example.invalid"),
+            ("000000000141", "无邮箱", ""),
+            ("000000000142", "有效名单学生", "case@example.invalid"),
+        )
+        for number, name, email in cases:
+            with self.subTest(number=number):
+                response = self.client.post(reverse("accounts:register"), student_payload(
+                    number, name, "13800138131", PASSWORD, "123456", email=email,
+                ))
+                self.assertEqual(response.status_code, 200)
+                errors = response.context["form"].errors
+                self.assertEqual(set(errors), {"__all__"})
+                self.assertEqual(errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR])
+                expected_count = 1 if number == "000000000137" else 0
+                self.assertEqual(User.objects.filter(username=number).count(), expected_count)
+
+    def test_malformed_code_format_is_reported_independently_of_roster_match(self):
+        add_roster_entry("000000000143", "有效名单")
+        for number, name in (("000000000143", "有效名单"), ("000000000144", "名单外")):
+            with self.subTest(number=number):
+                response = self.client.post(reverse("accounts:register"), student_payload(
+                    number, name, "13800138143", PASSWORD, "12", email="case@example.invalid",
+                ))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(set(response.context["form"].errors), {"verification_code"})
+                self.assertEqual(
+                    response.context["form"].errors["verification_code"],
+                    ["请输入 6 位数字验证码。"],
+                )
+
     def test_valid_code_creates_student_from_roster_fields_and_code_is_single_use(self):
         add_roster_entry(
             "000000000111", "虚构学生",
@@ -136,7 +199,9 @@ class StudentRegistrationTests(TestCase):
             email="student@example.invalid",
         ))
         self.assertEqual(replay.status_code, 200)
-        self.assertIn("username", replay.context["form"].errors)
+        self.assertEqual(
+            replay.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
         self.assertEqual(User.objects.filter(username="000000000111").count(), 1)
 
     def test_wrong_code_commits_failure_count_and_correct_code_still_works(self):
@@ -148,7 +213,10 @@ class StudentRegistrationTests(TestCase):
             email="student2@example.invalid",
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("verification_code", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
+        self.assertNotIn("verification_code", response.context["form"].errors)
         self.assertFalse(User.objects.filter(username="000000000112").exists())
         self.assertEqual(RegistrationEmailCode.objects.get().failures, 1)
 
@@ -169,7 +237,9 @@ class StudentRegistrationTests(TestCase):
             "000000000113", "虚构学生三", "13800138013", PASSWORD, code,
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("verification_code", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
         self.assertFalse(User.objects.filter(username="000000000113").exists())
 
         add_roster_entry("000000000114", "虚构学生四")
@@ -180,7 +250,9 @@ class StudentRegistrationTests(TestCase):
             email="student4@example.invalid",
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
         self.assertFalse(User.objects.filter(username="000000000114").exists())
 
     def test_deactivated_or_review_flagged_roster_blocks_registration_after_code(self):
@@ -202,7 +274,9 @@ class StudentRegistrationTests(TestCase):
                     email=f"{number}@example.invalid",
                 ))
                 self.assertEqual(response.status_code, 200)
-                self.assertIn("username", response.context["form"].errors)
+                self.assertEqual(
+                    response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+                )
                 self.assertFalse(User.objects.filter(username=number).exists())
 
     def test_existing_account_is_never_automatically_rebound(self):
@@ -222,7 +296,9 @@ class StudentRegistrationTests(TestCase):
             email="new@example.invalid",
         ))
         self.assertEqual(response.status_code, 200)
-        self.assertIn("username", response.context["form"].errors)
+        self.assertEqual(
+            response.context["form"].errors["__all__"], [STUDENT_REGISTRATION_GENERIC_ERROR],
+        )
         user.refresh_from_db()
         self.assertEqual((user.real_name, user.email), ("原账号姓名", "original@example.invalid"))
         self.assertEqual(User.objects.filter(username=entry.student_number).count(), 1)

@@ -1,4 +1,6 @@
+from datetime import timedelta
 from io import BytesIO
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
@@ -6,7 +8,13 @@ from django.urls import reverse
 from openpyxl import Workbook, load_workbook
 
 from .models import RosterImportBatch, StudentRosterAudit, StudentRosterEntry, User
-from .roster_services import ROSTER_HEADERS
+from .roster_forms import StudentRosterEntryForm
+from .roster_services import (
+    ROSTER_FIELDS,
+    ROSTER_HEADERS,
+    save_manual_roster_entry,
+    validate_roster_raw,
+)
 
 
 PASSWORD = "Campus!Repair-2026"
@@ -261,6 +269,124 @@ class StudentRosterAdminTests(TestCase):
         found = self.client.get(reverse("accounts:student_roster"), {"q": "未注册学生"})
         self.assertContains(found, unregistered.student_number)
         self.assertNotContains(found, registered.student_number)
+
+    def test_manual_edit_rejects_stale_form_after_concurrent_review_or_deactivation(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000071", name="原姓名")
+        self.login_admin()
+        original_clean = StudentRosterEntryForm.clean
+
+        def clean_and_mark(form):
+            result = original_clean(form)
+            StudentRosterEntry.objects.filter(pk=entry.pk).update(
+                active=False, review_required=True, review_reason="并发登记",
+                updated_at=entry.updated_at + timedelta(seconds=1),
+            )
+            return result
+
+        with patch.object(StudentRosterEntryForm, "clean", clean_and_mark):
+            response = self.client.post(
+                reverse("accounts:student_roster_edit", args=[entry.pk]),
+                {"student_number": entry.student_number, "name": "编辑姓名", "active": "on"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "已被其他操作修改")
+        entry.refresh_from_db()
+        self.assertEqual(entry.name, "原姓名")
+        self.assertFalse(entry.active)
+        self.assertTrue(entry.review_required)
+        self.assertEqual(entry.review_reason, "并发登记")
+
+    def test_manual_save_does_not_write_review_fields_from_a_stale_object(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000072", name="原姓名")
+        stale = StudentRosterEntry.objects.get(pk=entry.pk)
+        old_values = {field: getattr(stale, field) for field in ROSTER_FIELDS}
+        old_values["active"] = stale.active
+        cleaned = dict(old_values)
+        cleaned["name"] = "更正姓名"
+        StudentRosterEntry.objects.filter(pk=entry.pk).update(
+            review_required=True, review_reason="并发标记",
+        )
+        save_manual_roster_entry(
+            stale, cleaned, self.admin, creating=False, old_values=old_values,
+        )
+        entry.refresh_from_db()
+        self.assertEqual(entry.name, "更正姓名")
+        self.assertTrue(entry.review_required)
+        self.assertEqual(entry.review_reason, "并发标记")
+
+    def test_import_update_preserves_concurrent_review_and_inactive_flags(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000073", name="旧名")
+        self.login_admin()
+        original_validate = validate_roster_raw
+
+        def validate_and_mark(raw):
+            StudentRosterEntry.objects.filter(pk=entry.pk).update(
+                active=False, review_required=True, review_reason="导入期间并发标记",
+            )
+            return original_validate(raw)
+
+        upload = roster_upload([("000000000073", "新名", "", "", "", "", "")])
+        with patch("accounts.roster_services.validate_roster_raw", side_effect=validate_and_mark):
+            self.client.post(reverse("accounts:student_roster_import"), {"file": upload})
+        batch = RosterImportBatch.objects.get()
+        self.assertEqual((batch.created_count, batch.updated_count, batch.error_count), (0, 1, 0))
+        entry.refresh_from_db()
+        self.assertEqual(entry.name, "新名")
+        self.assertFalse(entry.active)
+        self.assertTrue(entry.review_required)
+        self.assertEqual(entry.review_reason, "导入期间并发标记")
+
+    def test_invalid_first_row_does_not_reserve_number_or_email(self):
+        self.login_admin()
+        upload = roster_upload([
+            ("000000000074", "", "", "", "", "", "shared@example.invalid"),
+            ("000000000074", "合法甲", "", "", "", "", "shared@example.invalid"),
+            ("000000000075", "", "", "", "", "", "second@example.invalid"),
+            ("000000000076", "合法乙", "", "", "", "", "second@example.invalid"),
+        ])
+        self.client.post(reverse("accounts:student_roster_import"), {"file": upload})
+        batch = RosterImportBatch.objects.get()
+        self.assertEqual((batch.total_rows, batch.created_count, batch.error_count), (4, 2, 2))
+        self.assertEqual({error["row"] for error in batch.errors}, {2, 4})
+        self.assertEqual(StudentRosterEntry.objects.get(student_number="000000000074").name, "合法甲")
+        self.assertEqual(StudentRosterEntry.objects.get(student_number="000000000076").name, "合法乙")
+        self.assertEqual(
+            StudentRosterEntry.objects.get(student_number="000000000076").reserved_email,
+            "second@example.invalid",
+        )
+
+    def test_all_error_import_reports_failure_message(self):
+        self.login_admin()
+        upload = roster_upload([
+            ("000000000077", "", "", "", "", "", ""),
+            ("bad", "有姓名", "", "", "", "", ""),
+        ])
+        response = self.client.post(
+            reverse("accounts:student_roster_import"), {"file": upload}, follow=True,
+        )
+        batch = RosterImportBatch.objects.get()
+        self.assertEqual((batch.created_count, batch.updated_count, batch.error_count), (0, 0, 2))
+        self.assertContains(response, "名单导入失败")
+        self.assertNotContains(response, "名单导入已完成")
+
+    def test_account_conflict_entry_can_be_corrected_with_audit(self):
+        entry = StudentRosterEntry.objects.create(student_number="000000000078", name="冲突学生")
+        User.objects.create_user(
+            username=entry.student_number, password=PASSWORD, role="teacher",
+            approval_status="approved",
+        )
+        self.login_admin()
+        response = self.client.post(
+            reverse("accounts:student_roster_edit", args=[entry.pk]),
+            {"student_number": "000000000079", "name": "冲突学生", "active": "on"},
+        )
+        self.assertRedirects(response, reverse("accounts:student_roster_detail", args=[entry.pk]))
+        entry.refresh_from_db()
+        self.assertEqual(entry.student_number, "000000000079")
+        self.assertTrue(User.objects.filter(username="000000000078", role="teacher").exists())
+        self.assertTrue(StudentRosterAudit.objects.filter(
+            entry=entry, action="update", detail__contains="学号",
+        ).exists())
 
     def test_roster_admin_actions_require_csrf(self):
         entry = StudentRosterEntry.objects.create(student_number="000000000051", name="CSRF 学生")

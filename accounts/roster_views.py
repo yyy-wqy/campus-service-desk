@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -28,7 +29,9 @@ def _require_admin(request):
 
 
 def _entry_values(entry):
-    return {field: getattr(entry, field) for field in ROSTER_FIELDS}
+    values = {field: getattr(entry, field) for field in ROSTER_FIELDS}
+    values["active"] = entry.active
+    return values
 
 
 @login_required
@@ -106,8 +109,16 @@ def roster_import(request):
         messages.error(request, "仅支持 .xlsx 格式的学院名单模板。")
         return redirect("accounts:student_roster")
     batch = import_roster_workbook(request.user, uploaded)
-    if batch.total_rows or batch.created_count or batch.updated_count or batch.unchanged_count:
+    successful = batch.created_count + batch.updated_count + batch.unchanged_count
+    if successful and batch.error_count:
+        messages.warning(
+            request,
+            f"名单导入部分完成：成功 {successful} 行，{batch.error_count} 行有错误，请查看逐行结果。",
+        )
+    elif successful:
         messages.success(request, "名单导入已完成，请查看逐行结果。")
+    elif batch.error_count:
+        messages.error(request, "名单导入失败，没有可用的名单行，请查看逐行错误。")
     else:
         messages.error(request, "名单文件未能导入，请查看错误说明。")
     return redirect("accounts:student_roster_import_detail", batch.pk)
@@ -147,15 +158,23 @@ def roster_create(request):
 def roster_edit(request, pk):
     _require_admin(request)
     entry = get_object_or_404(StudentRosterEntry, pk=pk)
+    old_updated_at = entry.updated_at
     old_values = _entry_values(entry)
     form = StudentRosterEntryForm(request.POST or None, instance=entry)
     if request.method == "POST" and form.is_valid():
-        entry = form.save(commit=False)
-        save_manual_roster_entry(
-            entry, form.cleaned_data, request.user, creating=False, old_values=old_values,
-        )
-        messages.success(request, "名单条目已更新。")
-        return redirect("accounts:student_roster_detail", entry.pk)
+        saved = False
+        with transaction.atomic():
+            current = StudentRosterEntry.objects.select_for_update().get(pk=pk)
+            if current.updated_at != old_updated_at:
+                form.add_error(None, "名单条目已被其他操作修改，请刷新后重试。")
+            else:
+                save_manual_roster_entry(
+                    current, form.cleaned_data, request.user, creating=False, old_values=old_values,
+                )
+                saved = True
+        if saved:
+            messages.success(request, "名单条目已更新。")
+            return redirect("accounts:student_roster_detail", current.pk)
     return render(request, "accounts/student_roster_form.html", {
         "form": form,
         "entry": entry,

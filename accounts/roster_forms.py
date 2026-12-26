@@ -41,8 +41,10 @@ class StudentRosterEntryForm(forms.ModelForm):
     def clean_student_number(self):
         number = self.cleaned_data["student_number"]
         if self.instance.pk and number != self.original_student_number:
-            if User.objects.filter(username=self.original_student_number).exists():
-                raise ValidationError("已注册的名单不能更改学号，以免账号失联；请先处理关联账号。")
+            if User.objects.filter(
+                username=self.original_student_number, role=User.Role.STUDENT,
+            ).exists():
+                raise ValidationError("已关联学生账号的名单不能更改学号，以免账号失联；请先处理关联账号。")
             if User.objects.filter(username=number).exists():
                 raise ValidationError("该学号已被其他账号使用，请先核实。")
         return number

@@ -1,3 +1,4 @@
+import re
 import uuid
 
 from django import forms
@@ -8,6 +9,7 @@ from django.db import IntegrityError, transaction
 
 from .models import MaintenanceApplication, StudentRosterEntry, User
 from .contact_validation import normalize_email, validate_contact
+from .student_registration import STUDENT_REGISTRATION_GENERIC_ERROR
 
 
 class RegistrationForm(UserCreationForm):
@@ -118,8 +120,6 @@ class RegistrationForm(UserCreationForm):
 
     def clean_username(self):
         username = self.cleaned_data.get("username", "")
-        if self.cleaned_data.get("role") == User.Role.STUDENT and User.objects.filter(username=username).exists():
-            raise ValidationError("该学号已有账号，不能重复注册或自动重绑，请联系管理员。")
         if self.cleaned_data.get("role") != User.Role.MAINTENANCE and username.lower().startswith("maint_"):
             raise ValidationError("此账号前缀由平台保留，请使用其他工号或账号。")
         if self.cleaned_data.get("role") == User.Role.MAINTENANCE:
@@ -129,6 +129,10 @@ class RegistrationForm(UserCreationForm):
                     return super().clean_username()
                 username = "maint_" + uuid.uuid4().hex
             raise ValidationError("暂时无法生成账号，请重试。")
+        if self.cleaned_data.get("role") == User.Role.STUDENT:
+            # Roster/account availability is answered by the single generic
+            # error in clean(); do not add the UserCreationForm field error.
+            return username
         return super().clean_username()
 
     def clean(self):
@@ -138,30 +142,35 @@ class RegistrationForm(UserCreationForm):
         number = data.get("username", "")
         name = (data.get("real_name") or "").strip()
         data["real_name"] = name
-        if not number or not name:
+        if not number or not name or "verification_code" not in data:
             return data
-        roster = StudentRosterEntry.objects.filter(student_number=number).first()
-        if roster is None or roster.name != name or not roster.active or roster.review_required:
-            self.add_error(
-                "username",
-                "学号、姓名与当前有效名单不匹配，或名单已停用/待复核，请联系管理员。",
-            )
+        if not re.fullmatch(r"[0-9]{6}", data["verification_code"]):
+            self.add_error("verification_code", "请输入 6 位数字验证码。")
             return data
-        target = roster.reserved_email or data.get("email") or ""
-        target = normalize_email(target)
-        if not target:
-            self.add_error("email", "名单未预留邮箱，请填写可接收验证码的邮箱。")
-            return data
-        if not roster.reserved_email:
+        submitted_email = data.get("email") or ""
+        if submitted_email:
             try:
-                validate_email(target)
+                validate_email(normalize_email(submitted_email))
             except ValidationError:
                 self.add_error("email", "请输入有效的邮箱地址。")
                 return data
+        roster = StudentRosterEntry.objects.filter(student_number=number).first()
+        unavailable = (
+            roster is None
+            or roster.name != name
+            or not roster.active
+            or roster.review_required
+            or User.objects.filter(username=number).exists()
+        )
+        target = normalize_email(roster.reserved_email or submitted_email) if roster else ""
+        if unavailable or not target:
+            self.add_error(None, STUDENT_REGISTRATION_GENERIC_ERROR)
+            return data
         try:
-            validate_contact("email", target)
-        except ValidationError as error:
-            self.add_error("email", error)
+            validate_email(target)
+            validate_contact("email", target, allow_reserved_for_username=number)
+        except ValidationError:
+            self.add_error(None, STUDENT_REGISTRATION_GENERIC_ERROR)
             return data
         self.student_roster = roster
         self.student_target_email = target
@@ -169,14 +178,11 @@ class RegistrationForm(UserCreationForm):
 
     def _get_validation_exclusions(self):
         exclude = super()._get_validation_exclusions()
-        if (
-            self.cleaned_data.get("role") == User.Role.STUDENT
-            and self.student_roster is not None
-            and self.student_roster.reserved_email
-        ):
-            # The submitted email is a fallback only; the trusted reserved
-            # address is the target and has its own uniqueness check above.
-            exclude.add("email")
+        if self.cleaned_data.get("role") == User.Role.STUDENT:
+            # Student roster/account availability is intentionally answered
+            # with one generic error instead of field-specific uniqueness
+            # messages. The explicit checks above cover these fields.
+            exclude.update({"username", "email"})
         return exclude
 
     def save(self, commit=True):

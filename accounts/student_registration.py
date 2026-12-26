@@ -10,6 +10,10 @@ from .models import StudentRosterEntry, User
 from .contact_validation import normalize_email
 from .roster_services import STUDENT_NUMBER_RE
 
+STUDENT_REGISTRATION_GENERIC_ERROR = (
+    "注册信息未通过核验，请核对学号、姓名、邮箱和验证码，或联系管理员人工复核。"
+)
+
 
 def _eligible_roster(student_number, name):
     number = (student_number or "").strip()
@@ -42,6 +46,10 @@ def request_student_code(*, student_number, name, email):
     try:
         validate_email(target)
     except ValidationError:
+        return None
+    if StudentRosterEntry.objects.filter(reserved_email__iexact=target).exclude(
+        student_number=roster.student_number,
+    ).exists():
         return None
     if User.objects.filter(email__iexact=target).exists():
         return None
@@ -78,6 +86,10 @@ def create_student_account(*, student_number, name, email, phone, password, code
         validate_email(target)
     except ValidationError:
         return None, "email_invalid"
+    if StudentRosterEntry.objects.filter(reserved_email__iexact=target).exclude(
+        student_number=roster.student_number,
+    ).exists():
+        return None, "email_conflict"
     if User.objects.filter(email__iexact=target).exists():
         return None, "email_conflict"
 
