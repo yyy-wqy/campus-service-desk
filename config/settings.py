@@ -205,4 +205,9 @@ LOGGING = {
 AI_API_KEY = os.environ.get("AI_API_KEY", "")
 AI_BASE_URL = os.environ.get("AI_BASE_URL", "https://api.deepseek.com")
 AI_MODEL = os.environ.get("AI_MODEL", "deepseek-chat")
-AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "10"))
+try:
+    AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "10"))
+except ValueError:
+    AI_TIMEOUT = 10
+if AI_TIMEOUT <= 0:
+    AI_TIMEOUT = 10

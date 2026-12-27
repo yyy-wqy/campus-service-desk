@@ -1,12 +1,20 @@
 import json
+import os
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from django.test import TestCase, override_settings
+from django.conf import settings
+from django.db import DatabaseError
+from django.utils import timezone
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import User
 from locations.models import FaultCategory
 from tickets.ai_assist import suggest_category
+from tickets.models import AiRequestQuota
 
 
 def fake_response(content):
@@ -80,11 +88,25 @@ class AiAssistTests(TestCase):
         self.client.force_login(self.student)
         self.assertEqual(self.post().status_code, 503)
 
-    def setUp(self):
-        from django.core.cache import cache
-        key = f"ai-suggest:{self.student.pk}"
-        cache.delete(key)
-        self.addCleanup(cache.delete, key)
+    def test_description_is_cut_before_trimming(self):
+        self.client.force_login(self.student)
+        with patch("tickets.ai_assist.urllib.request.urlopen", return_value=fake_response(
+            {"category_id": self.water.pk, "urgent": False}
+        )) as send:
+            self.assertEqual(self.post(" " * 6 + "水" * 494 + "MARKER").status_code, 200)
+            prompt = json.loads(send.call_args.args[0].data)["messages"][0]["content"]
+            self.assertIn("水" * 494, prompt)
+            self.assertNotIn("MARKER", prompt)
+            self.assertEqual(self.post(" " * 500 + "MARKER").status_code, 400)
+            send.assert_called_once()
+
+    def test_quota_failure_does_not_call_provider(self):
+        self.client.force_login(self.student)
+        with patch("tickets.ai_views.take_quota", side_effect=DatabaseError), patch(
+            "tickets.ai_views.suggest_category"
+        ) as suggest:
+            self.assertEqual(self.post().status_code, 503)
+            suggest.assert_not_called()
 
     def test_invalid_model_fields_fall_back(self):
         for pk, urgent in [(True, False), (self.water.pk, "false"), (1.5, True)]:
@@ -117,3 +139,54 @@ class AiAssistTests(TestCase):
                 self.assertEqual(self.post().status_code, 502)
             self.assertEqual(self.post().status_code, 429)
             self.assertEqual(suggest.call_count, 10)
+            AiRequestQuota.objects.filter(user=self.student).update(expires_at=timezone.now())
+            self.assertEqual(self.post().status_code, 502)
+            self.assertEqual(suggest.call_count, 11)
+            self.assertEqual(AiRequestQuota.objects.get(user=self.student).attempts, 1)
+
+
+class AiProcessTests(SimpleTestCase):
+    def run_python(self, *args, **env):
+        result = subprocess.run(
+            [sys.executable, *args], cwd=settings.BASE_DIR,
+            env={**os.environ, "DJANGO_SETTINGS_MODULE": "config.settings", **env},
+            capture_output=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        return result.stdout.strip()
+
+    def test_timeout_on_startup(self):
+        for raw, expected in (("", 10), ("oops", 10), ("0", 10), ("-3", 10), ("7", 7)):
+            with self.subTest(raw=raw):
+                output = self.run_python(
+                    "-c", "import django; django.setup(); from django.conf import settings; "
+                    "print(settings.AI_TIMEOUT)", AI_API_KEY="", AI_TIMEOUT=raw,
+                )
+                self.assertEqual(output, str(expected).encode())
+
+    def test_two_workers_share_quota(self):
+        worker = """
+import django, json, sys
+django.setup()
+from django.test import RequestFactory
+from unittest.mock import patch
+from accounts.models import User
+from tickets.ai_views import ai_suggest
+
+user, _ = User.objects.get_or_create(username="quota", defaults={
+    "role": "student", "approval_status": "approved", "phone": "13800000012"
+})
+request = RequestFactory().post("/", {"description": "water"}, content_type="application/json")
+request.user = user
+with patch("tickets.ai_views.suggest_category", return_value=None) as suggest:
+    statuses = [ai_suggest(request).status_code for _ in range(int(sys.argv[1]))]
+    print(json.dumps([statuses, suggest.call_count]))
+"""
+        with TemporaryDirectory() as directory:
+            env = {"DJANGO_DATABASE_PATH": os.path.join(directory, "quota.sqlite3"),
+                   "AI_API_KEY": "test-key"}
+            self.run_python("manage.py", "migrate", "--noinput", **env)
+            first = self.run_python("-c", worker, "6", **env)
+            second = self.run_python("-c", worker, "5", **env)
+            self.assertEqual(json.loads(first), [[502] * 6, 6])
+            self.assertEqual(json.loads(second), [[502] * 4 + [429], 4])

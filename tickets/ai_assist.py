@@ -25,14 +25,15 @@ def suggest_category(description, categories):
 
     categories 为当前用户可选的故障类别列表（已按角色过滤）。
     """
-    if not ai_configured() or not description.strip() or not categories:
+    description = description[:500].strip()
+    if not ai_configured() or not description or not categories:
         return None
     options = "\n".join(f"{c.pk}. {c.name}" for c in categories)
     prompt = (
         "你是校园报修助手。根据故障描述，从下列故障类别中选最合适的一个，"
         "并判断是否紧急（漏水、停电、门锁损坏、安全隐患等影响正常生活或安全的为紧急）。\n"
         f"故障类别：\n{options}\n"
-        f"故障描述：{description.strip()[:500]}\n"
+        f"故障描述：{description}\n"
         '只输出 JSON：{"category_id": 类别编号, "urgent": true或false, "reason": "一句话理由"}'
     )
     payload = {

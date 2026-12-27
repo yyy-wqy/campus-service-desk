@@ -14,8 +14,8 @@
   }
 
   btn.addEventListener("click", async () => {
-    const text = description.value.trim();
-    if (!text) {
+    const text = description.value;
+    if (!text.trim()) {
       msg.textContent = "请先填写故障描述，再让 AI 帮你选类别。";
       description.focus();
       return;
@@ -34,13 +34,21 @@
         msg.textContent = data.error || "AI 暂时无法给出建议，请手动选择。";
         return;
       }
-      if (description.value.trim() !== text || category.value !== previousCategory) {
+      if (description.value !== text || category.value !== previousCategory) {
         msg.textContent = "描述或类别已修改，已保留你的填写内容。";
         return;
       }
-      category.value = String(data.category_id);
+      const id = String(data.category_id);
+      const available = Array.from(category.options).some(
+        option => option.value === id && !option.matches(":disabled")
+      );
+      if (!available) {
+        msg.textContent = "建议类别在当前页面不可用，请手动选择或刷新页面。";
+        return;
+      }
+      category.value = id;
       category.dispatchEvent(new Event("change", {bubbles: true}));
-      if (title && !title.value.trim()) title.value = text.slice(0, 30);
+      if (title && !title.value.trim()) title.value = text.trim().slice(0, 30);
       msg.textContent =
         `AI 建议：${data.category_name}${data.urgent ? "（紧急）" : ""}` +
         (data.reason ? `，${data.reason}` : "") + "。请核对后提交。";
