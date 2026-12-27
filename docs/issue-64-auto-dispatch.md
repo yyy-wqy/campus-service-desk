@@ -27,7 +27,7 @@ python manage.py dispatch_tickets --limit 100
 .\tools\install_auto_dispatch_task.ps1 -DescribeOnly
 ```
 
-Windows 部署环境确认执行账号、数据库路径和应用环境变量一致后，可去掉 `-DescribeOnly` 注册每分钟执行的 `CampusServiceDeskAutoDispatch`。脚本默认使用项目的 `.venv`，其他位置可传 `-PythonPath`，不会自动加载 `.env`。开发机只检查计划描述。其他环境可由现有调度器定期调用上述正式命令。
+Windows 部署环境确认执行账号、数据库路径和应用环境变量一致后，可去掉 `-DescribeOnly` 注册每分钟执行的 `CampusServiceDeskAutoDispatch`。脚本默认使用项目的 `.venv`，其他位置可传 `-PythonPath`。Django 命令加载项目根目录的 `.env`，任务进程的环境变量优先。开发机只检查计划描述。其他环境可由现有调度器定期调用上述正式命令。
 
 回退时关闭所有类别、停用定时任务，等待正在执行的批次结束。暂停写入并备份，运行 `python manage.py migrate tickets 0010` 后切换到旧代码。回退会删除开关和派单记录，包括接管状态。工单、既有推荐快照、分派历史和通知保留。再次升级默认关闭，开启前按备份核对需接管的工单。
 
