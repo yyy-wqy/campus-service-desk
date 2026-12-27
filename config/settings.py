@@ -199,3 +199,10 @@ LOGGING = {
         "django.server": {"handlers": ["application_file"], "level": "INFO", "propagate": False},
     },
 }
+
+# AI 辅助报修（可选）：未配置 AI_API_KEY 时功能自动关闭，报修走手动选择。
+# 使用 OpenAI 兼容接口，默认指向 DeepSeek，可通过环境变量切换服务商与模型。
+AI_API_KEY = os.environ.get("AI_API_KEY", "")
+AI_BASE_URL = os.environ.get("AI_BASE_URL", "https://api.deepseek.com")
+AI_MODEL = os.environ.get("AI_MODEL", "deepseek-chat")
+AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "10"))

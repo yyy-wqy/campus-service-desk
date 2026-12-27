@@ -24,6 +24,12 @@
       {% endfor %}
     </div>
     <div class="form-actions">
+      {% if ai_enabled %}
+      <span class="field-help" id="ai-notice">点击后会将故障描述前 500 字和类别选项发送给外部 AI 服务，请勿填写姓名、电话等个人信息。</span>
+      <button class="button button-secondary" type="button" id="ai-suggest-btn"
+              aria-describedby="ai-notice" data-url="{% url 'tickets:ai_suggest' %}">AI 帮我填写</button>
+      <span class="field-help" id="ai-suggest-msg" role="status"></span>
+      {% endif %}
       <a class="button button-secondary" href="{% url 'tickets:list' %}">返回工单列表</a>
       <button class="button button-primary" type="submit">确认提交</button>
     </div>
@@ -32,4 +38,5 @@
 
 {% block extra_js %}
   <script src="{% static 'js/repair-place.js' %}" defer></script>
+  <script src="{% static 'js/ai-suggest.js' %}" defer></script>
 {% endblock %}

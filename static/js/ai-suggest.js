@@ -1,0 +1,53 @@
+// AI 辅助报修填写：根据故障描述建议故障类别与紧急程度，用户确认后提交。
+// AI 不可用时提示手动选择，不影响报修主流程。
+(() => {
+  const btn = document.getElementById("ai-suggest-btn");
+  const msg = document.getElementById("ai-suggest-msg");
+  const description = document.getElementById("id_description");
+  const category = document.getElementById("id_fault_category");
+  const title = document.getElementById("id_title");
+  if (!btn || !description || !category) return;
+
+  function csrfToken() {
+    const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return input ? input.value : "";
+  }
+
+  btn.addEventListener("click", async () => {
+    const text = description.value.trim();
+    if (!text) {
+      msg.textContent = "请先填写故障描述，再让 AI 帮你选类别。";
+      description.focus();
+      return;
+    }
+    const previousCategory = category.value;
+    btn.disabled = true;
+    msg.textContent = "AI 正在分析…";
+    try {
+      const response = await fetch(btn.dataset.url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": csrfToken()},
+        body: JSON.stringify({description: text}),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        msg.textContent = data.error || "AI 暂时无法给出建议，请手动选择。";
+        return;
+      }
+      if (description.value.trim() !== text || category.value !== previousCategory) {
+        msg.textContent = "描述或类别已修改，已保留你的填写内容。";
+        return;
+      }
+      category.value = String(data.category_id);
+      category.dispatchEvent(new Event("change", {bubbles: true}));
+      if (title && !title.value.trim()) title.value = text.slice(0, 30);
+      msg.textContent =
+        `AI 建议：${data.category_name}${data.urgent ? "（紧急）" : ""}` +
+        (data.reason ? `，${data.reason}` : "") + "。请核对后提交。";
+    } catch (error) {
+      msg.textContent = "网络异常，请手动选择故障类别。";
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
