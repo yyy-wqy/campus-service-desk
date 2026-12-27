@@ -86,6 +86,12 @@ $env:DJANGO_SETTINGS_MODULE='tools.validation.settings'
 
 P1联合验收复现：在独立 `run-*` 目录设置 `VALIDATION_ROOT`，使用 `tools.validation.settings`。执行 `python -m tools.validation.p1` 完成联合流程和全模型恢复；此命令拒绝覆盖已存在数据库。四浏览器新增交互用 `python -m tools.validation.p1_browsers --executables <本机浏览器映射JSON>`；P0浏览器与聊天端到端按既有脚本执行。性能测试先准备独立库并启动本机服务，再运行 `python -m tools.validation.load --root <隔离根> --base <本机地址> --p1`，固定20会话300秒。保留原始CSV、并发记录和汇总，不提交包含随机账号口令的fixture.json。
 
+## 登录后修改密码验收（AC-P0-21）
+
+执行 `python manage.py test accounts.test_password_change`。用两个独立浏览器会话登录同一测试账号，改密前申请一条重置链接。改密后核对当前会话仍能查看个人信息，另一会话刷新时转到登录页，旧重置链接无效，只有新密码可以登录。
+
+改密失败计数使用 Django 默认缓存，按账号独立统计。开发环境的本地内存缓存只在单进程内生效，重启会清空。多进程部署时需配置支持原子递增的共享缓存，并跨进程验证限流和 Retry-After。该功能不新增数据表。
+
 ## P2 联合验收复现
 
 快速复核本次提交的结果可执行 `python -m tools.validation.check_p2_evidence`。脚本从仓库内的脱敏样本核算各场景请求数、失败比例和 p95，并检查浏览器版本及恢复结果。以下步骤用于重新产生一轮数据。
