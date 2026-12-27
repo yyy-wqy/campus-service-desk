@@ -2,6 +2,7 @@ from django.contrib.auth.views import PasswordResetCompleteView
 from django.urls import path
 
 from . import management, qualification_views, recovery, roster_views, views
+from .password_change import AccountPasswordChangeView
 
 app_name = "accounts"
 
@@ -31,6 +32,7 @@ urlpatterns = [
     path("login/", views.AccountLoginView.as_view(), name="login"),
     path("logout/", views.AccountLogoutView.as_view(), name="logout"),
     path("recovery-email/", recovery.recovery_email, name="recovery_email"),
+    path("password/", AccountPasswordChangeView.as_view(), name="password_change"),
     path("password-reset/", recovery.AccountPasswordResetView.as_view(), name="password_reset"),
     path("password-reset/done/", recovery.AccountPasswordResetDoneView.as_view(), name="password_reset_done"),
     path("reset/<uidb64>/<token>/", recovery.AccountPasswordResetConfirmView.as_view(), name="password_reset_confirm"),

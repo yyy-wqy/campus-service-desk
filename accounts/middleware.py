@@ -50,7 +50,7 @@ class BusinessAccessMiddleware(MiddlewareMixin):
             }:
                 return None
             if (user.approval_status != User.ApprovalStatus.NEEDS_MORE
-                    and match.view_name in {"accounts:profile", "accounts:recovery_email"}):
+                    and match.view_name in {"accounts:profile", "accounts:recovery_email", "accounts:password_change"}):
                 return None
             return render(request, "registration/access_denied.html", status=403)
         if user.role not in User.Role.values or user.approval_status != User.ApprovalStatus.APPROVED:

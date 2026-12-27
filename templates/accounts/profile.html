@@ -4,6 +4,7 @@
 <h1>个人资料</h1>
 <p>登录账号：{{ user.username }} · {{ user.get_role_display }} · {{ user.get_approval_status_display }}</p>
 <p>找回邮箱：{{ user.email|default:'未绑定' }} <a href="{% url 'accounts:recovery_email' %}">绑定或更换邮箱</a></p>
+<p>账号安全：<a href="{% url 'accounts:password_change' %}">修改密码</a></p>
 {% if user.role == "student" %}
   <p>学号：{{ user.username }}（不可自行修改）</p>
   {% if roster %}
