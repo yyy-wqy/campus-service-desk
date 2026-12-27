@@ -1,0 +1,135 @@
+name: Campus CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Django, JavaScript and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      AI_API_KEY: ""
+      DJANGO_NOTIFICATION_EMAIL_ENABLED: "False"
+      PYTHONUNBUFFERED: "1"
+      COVERAGE_INCLUDE: "*/services.py,*/views.py,*_services.py,*_views.py"
+      COVERAGE_OMIT: "*/test_*.py"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install and check dependencies
+        run: |
+          mkdir -p reports
+          python -m pip install -r requirements.txt coverage==7.18.1
+          python -m pip check
+          python --version
+          node --version
+
+      - name: Check Django and apply migrations to a fresh database
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python manage.py migrate --noinput
+
+      - name: Collect static files in a temporary directory
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          import django
+          from django.conf import settings
+          from django.core.management import call_command
+
+          os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
+          django.setup()
+          settings.STATIC_ROOT = Path(os.environ["RUNNER_TEMP"]) / "campus-static"
+          call_command("collectstatic", interactive=False)
+          if not (settings.STATIC_ROOT / "js/ai-suggest.js").is_file():
+              raise SystemExit("Missing static asset: js/ai-suggest.js")
+          PY
+
+      - name: Run JavaScript tests
+        run: node --test --test-reporter=tap tests/js/*.cjs | tee reports/node.tap
+
+      - name: Run Django tests with statement coverage
+        run: |
+          python -m coverage run --source=accounts,chat,core,locations,notifications,tickets \
+            manage.py test --noinput --verbosity 2 2>&1 | tee reports/django.log
+
+      - name: Require at least 40% core statement coverage
+        run: |
+          python -m coverage json --include="$COVERAGE_INCLUDE" --omit="$COVERAGE_OMIT" -o reports/coverage.json
+          python -m coverage report --include="$COVERAGE_INCLUDE" --omit="$COVERAGE_OMIT" \
+            --precision=2 --fail-under=40 | tee reports/coverage.txt
+
+      - name: Save test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: campus-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-acl:
+    name: Windows private file permissions
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install -r requirements.txt
+      # These two tests are skipped by design on non-Windows hosts.
+      - name: Run Windows DACL regression
+        shell: bash
+        run: |
+          python manage.py test core.test_operations.PrivateWindowsDirectoryTests \
+            --noinput --verbosity 2 2>&1 | tee windows-acl.log
+      - name: Save Windows report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-acl-${{ github.run_id }}-${{ github.run_attempt }}
+          path: windows-acl.log
+          retention-days: 14
+
+  checks:
+    name: Campus quality checks
+    needs: [regression, windows-acl]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both test jobs to succeed
+        env:
+          REGRESSION: ${{ needs.regression.result }}
+          WINDOWS_ACL: ${{ needs.windows-acl.result }}
+        run: |
+          echo "Regression: $REGRESSION, Windows ACL: $WINDOWS_ACL"
+          test "$REGRESSION" = success && test "$WINDOWS_ACL" = success

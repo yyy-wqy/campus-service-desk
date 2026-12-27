@@ -164,7 +164,12 @@ class PrivateWindowsDirectoryTests(SimpleTestCase):
                 dacl = api.file_dacl(path)
                 self.assertNotIn(";;;WD)", dacl)
                 self.assertIn(";;;SY)", dacl)
-                self.assertIn(api.user_sid(), dacl)
+                # SDDL can render the built-in local administrator (RID 500) as LA.
+                sid = api.user_sid()
+                if sid.endswith("-500"):
+                    self.assertRegex(dacl, rf";;;(?:{sid}|LA)\)")
+                else:
+                    self.assertIn(f";;;{sid})", dacl)
 
     def test_existing_directory_and_file_lose_explicit_everyone_permissions(self):
         from .windows_acl import SecurityAPI
