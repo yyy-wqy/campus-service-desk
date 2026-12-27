@@ -5,6 +5,12 @@ from django.db import models, transaction
 from locations.scope import indoor_labels
 
 
+class AiRequestQuota(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+
 class TicketDailySequence(models.Model):
     business_date = models.DateField("业务日期", unique=True)
     last_value = models.PositiveSmallIntegerField("最后流水号", default=0)

@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .ai_assist import ai_configured
 from .cancellations import can_request_cancellation, review_cancellation, submit_cancellation
 from .cancellation_http import retry_cancellation_request
 from .confirmation_queries import overdue_tickets
@@ -57,7 +58,7 @@ def ticket_create(request):
         else:
             messages.success(request, f"报修提交成功，工单编号：{ticket.number}")
             return redirect("tickets:detail", pk=ticket.pk)
-    return render(request, "tickets/ticket_form.html", {"form": form})
+    return render(request, "tickets/ticket_form.html", {"form": form, "ai_enabled": ai_configured()})
 
 
 @login_required
