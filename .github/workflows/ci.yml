@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Campus quality checks
+  regression:
+    name: Django, JavaScript and coverage
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -90,3 +90,46 @@ jobs:
           path: reports/
           if-no-files-found: warn
           retention-days: 14
+
+  windows-acl:
+    name: Windows private file permissions
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install -r requirements.txt
+      # These two tests are skipped by design on non-Windows hosts.
+      - name: Run Windows DACL regression
+        shell: bash
+        run: |
+          python manage.py test core.test_operations.PrivateWindowsDirectoryTests \
+            --noinput --verbosity 2 2>&1 | tee windows-acl.log
+      - name: Save Windows report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-acl-${{ github.run_id }}-${{ github.run_attempt }}
+          path: windows-acl.log
+          retention-days: 14
+
+  checks:
+    name: Campus quality checks
+    needs: [regression, windows-acl]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both test jobs to succeed
+        env:
+          REGRESSION: ${{ needs.regression.result }}
+          WINDOWS_ACL: ${{ needs.windows-acl.result }}
+        run: |
+          echo "Regression: $REGRESSION, Windows ACL: $WINDOWS_ACL"
+          test "$REGRESSION" = success && test "$WINDOWS_ACL" = success
