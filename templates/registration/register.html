@@ -21,7 +21,9 @@
             <button class="button button-secondary button-small" type="submit" name="action" value="send_code" formnovalidate>发送邮箱验证码</button>
           </div>
         {% endif %}
-        {% if field.help_text %}<div class="field-help" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+        {% if field.help_text or field.name == 'real_name' %}
+          <div class="field-help" id="{{ field.auto_id }}_helptext"{% if not field.help_text %} hidden{% endif %}>{{ field.help_text|safe }}</div>
+        {% endif %}
         {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
         {% if field.name == 'username' or field.name == 'phone' %}
           <div class="field-error" data-validation-error="{{ field.name }}" aria-live="polite"></div>

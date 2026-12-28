@@ -144,6 +144,16 @@ class RegistrationFormatTests(TestCase):
             self.assertIn(str(errors), response.content.decode())
         self.assertFalse(User.objects.exists())
 
+    def test_teacher_failure_keeps_staff_number_label_and_hides_roster_help(self):
+        response = self.assert_rejected("phone", "invalid", role="teacher")
+        markup = FormMarkup(response.content.decode())
+        self.assertEqual(markup.selected_role, "teacher")
+        self.assertContains(response, '<label for="id_username">工号</label>')
+        self.assertEqual(markup.inputs["username"]["placeholder"], "请输入工号")
+        self.assertNotIn("pattern", markup.inputs["username"])
+        self.assertNotContains(response, "须与学院有效名单中的姓名一致")
+        self.assertContains(response, 'id="id_real_name_helptext" hidden')
+
     def test_nonstudent_failure_preserves_selected_role_and_account(self):
         response = self.assert_rejected("phone", "invalid", role="maintenance")
         markup = FormMarkup(response.content.decode())

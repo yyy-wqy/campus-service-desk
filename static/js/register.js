@@ -9,6 +9,11 @@
   const verificationCode = form.querySelector('[name="verification_code"]');
   const usernameLabel = form.querySelector(`label[for="${username.id}"]`);
   const usernameHelp = document.getElementById(`${username.id}_helptext`);
+  const realName = form.querySelector('[name="real_name"]');
+  const nameHelp = document.getElementById(`${realName.id}_helptext`);
+  const email = form.querySelector('[name="email"]');
+  const emailLabel = form.querySelector(`label[for="${email.id}"]`);
+  const emailHelp = document.getElementById(`${email.id}_helptext`);
   const phoneError = "请输入 11 位数字手机号";
   const studentError = "请输入 12 位数字学号";
 
@@ -23,6 +28,19 @@
   const syncRole = () => {
     const student = role.value === "student";
     const maintenance = role.value === "maintenance";
+    if (nameHelp) {
+      nameHelp.hidden = !student;
+      nameHelp.textContent = student ? "须与学院有效名单中的姓名一致。" : "";
+      const descriptions = new Set((realName.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+      if (student) descriptions.add(nameHelp.id);
+      else descriptions.delete(nameHelp.id);
+      if (descriptions.size) realName.setAttribute("aria-describedby", [...descriptions].join(" "));
+      else realName.removeAttribute("aria-describedby");
+    }
+    emailLabel.textContent = student ? "邮箱" : "找回邮箱（选填）";
+    emailHelp.textContent = student
+      ? "如名单有可信预留邮箱，将只发送至预留邮箱；否则发送至此处填写的邮箱。"
+      : "用于接收密码重置链接，请填写本人可访问的邮箱。";
     if (verificationGroup) verificationGroup.hidden = !student;
     if (verificationCode) {
       verificationCode.required = student;
@@ -42,8 +60,8 @@
     username.setCustomValidity("");
     feedback(username).textContent = "";
     username.maxLength = student ? 12 : Number(username.dataset.accountMaxlength);
-    username.placeholder = student ? "请输入 12 位学号" : "请输入工号或账号";
-    usernameLabel.textContent = student ? "学号" : "学号 / 工号 / 账号";
+    username.placeholder = student ? "请输入 12 位学号" : "请输入工号";
+    usernameLabel.textContent = student ? "学号" : "工号";
     usernameHelp.textContent = student
       ? "学号须为 12 位半角数字（0–9），前导零会保留。"
       : username.dataset.accountHelp;
