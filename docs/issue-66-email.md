@@ -14,7 +14,41 @@
 
 ## SMTP 部署与排查
 
-生产环境设置 `DJANGO_DEBUG=False`、`DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`，配置 `DJANGO_DEFAULT_FROM_EMAIL`、`DJANGO_EMAIL_HOST`、`DJANGO_EMAIL_PORT` 和 SMTP 认证账号。根据部署方要求启用 587 STARTTLS（`DJANGO_EMAIL_USE_TLS=True`）或 465 隐式 TLS（`DJANGO_EMAIL_USE_SSL=True`），两者互斥。将 `DJANGO_EMAIL_HOST_PASSWORD` 放在服务的密钥管理或受限进程环境中，测试和生产使用独立凭据。配置示例见 [.env.example](../.env.example)。
+### 组内共用发件邮箱
+
+组内可指定同一个 QQ 邮箱作为统一发件邮箱。选定演示电脑后，只在那台电脑配置发件账号和为该部署生成的 SMTP 授权码。多人用独立本机实例演示时，各实例配置同一个发件账号及各自获准使用的授权码。无需为每个实例注册新邮箱。成员访问同一套运行中的应用时，共用服务器上的配置。
+
+在演示电脑安装项目依赖后运行：
+
+```text
+python manage.py configure_qq_smtp
+```
+
+命令会交互式询问团队发件地址和授权码，隐藏授权码输入，并在 QQ SMTP 认证通过后更新项目根目录的 `.env`。原有数据库、域名和其他项目配置会保留。失败时可根据提示检查账号、授权码或网络，无需先手工修改配置。已有的进程环境变量优先，请在启动脚本或平台中清理冲突的变量后重启 Django。
+
+需要演示工单邮件时，在配置时传入访问该站点的源地址。仅在本机演示时可使用：
+
+```text
+python manage.py configure_qq_smtp --work-order-origin http://127.0.0.1:8000
+```
+
+从其他电脑访问时应改用演示者能访问的地址。启用后重启 Django，用已绑定邮箱并开启业务邮件偏好的账号触发工单事件，再在同一部署中运行 `python manage.py send_notification_deliveries`。持续运行的部署用系统调度器重复执行该命令。注册验证码和密码找回在各自请求中发送。
+
+### 手工配置和验收
+
+在实际运行 Django 的 Windows 或 Linux 服务器上执行 `python -m pip install -r requirements.txt`。将 [.env.example](../.env.example) 复制为项目根目录下的 `.env`，启用 QQ 邮箱配置段。也可以由部署平台注入相同变量。进程环境变量优先，已有的控制台邮件配置需要在部署平台中清除或切换为 SMTP。修改配置后重启 Django，与其共用发信配置的通知作业也要使用更新后的环境。
+
+| 设置 | QQ 邮箱 |
+| --- | --- |
+| `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` |
+| `DJANGO_EMAIL_HOST` / `DJANGO_EMAIL_PORT` | `smtp.qq.com` / `465` |
+| `DJANGO_EMAIL_USE_SSL` / `DJANGO_EMAIL_USE_TLS` | `True` / `False` |
+| `DJANGO_EMAIL_HOST_USER` / `DJANGO_DEFAULT_FROM_EMAIL` | 同一个完整的发件 QQ 邮箱地址 |
+| `DJANGO_EMAIL_HOST_PASSWORD` | 发件邮箱的 SMTP 授权码 |
+
+每台独立运行 Django 的服务器都需要有效的发信配置及到 `smtp.qq.com:465` 的出站连接。若组员访问同一套部署，只需在该服务器配置。正式环境使用 `DJANGO_DEBUG=False`、独立的 `DJANGO_SECRET_KEY` 和实际站点域名。授权码由部署平台的密钥管理提供，或保存在仅部署账号可读的本地 `.env`。测试和生产使用独立凭据；`.env` 不应提交或随代码分发。
+
+执行 `python manage.py check_smtp` 检查当前服务配置、连接和认证。这条命令不发信。需要验收真实投递时，执行 `python manage.py check_smtp --send-test`，它只向配置的发件邮箱发送一封自测邮件。命令显示 SMTP 已受理后，在该邮箱的收件箱或垃圾邮件中查收「校园智办 · SMTP 投递自测」。再从真实站点提交一次注册发码或为已绑定邮箱的账号找回密码，检查实际收信和重置链接。
 
 开发和测试可使用 `django.core.mail.backends.locmem.EmailBackend` 的进程内模拟邮箱。使用开发控制台或文件后端时，验证码和业务邮件转入进程内模拟邮箱。查看验证码仅在隔离测试进程中读取 `django.core.mail.outbox`。密码找回保留原有的开发控制台预览，生产环境须使用 SMTP。
 

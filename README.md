@@ -69,7 +69,7 @@ python manage.py runserver
 
 macOS / Linux 使用 `source .venv/bin/activate` 激活虚拟环境，其余命令相同。
 
-项目从环境变量读取配置；[.env.example](.env.example) 列出了可配置项，但不会自动加载 `.env`。本地可使用默认开发配置；对外部署前必须设置独立密钥、关闭调试模式，并配置数据库、邮件及附件存储。
+项目读取进程环境变量及项目根目录下的 `.env`，进程环境变量优先。[.env.example](.env.example) 列出了可配置项。部署前须设置独立密钥、关闭调试模式，并配置数据库、邮件及附件存储。需要在服务器上真实发信时，按 [SMTP 部署与排查](docs/issue-66-email.md#smtp-部署与排查) 运行 `python manage.py configure_qq_smtp` 或手工配置，并用 `python manage.py check_smtp` 核验。
 
 ## 项目结构
 

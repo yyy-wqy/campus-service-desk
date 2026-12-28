@@ -76,7 +76,7 @@ $env:DJANGO_SETTINGS_MODULE='tools.validation.settings'
 1. 停止写入并使用 `python manage.py backup_site` 备份升级前数据库和私有附件，确认执行记录成功，保留原配置及可恢复副本。
 2. 部署P1应用，使用应用运行账号执行 `python manage.py migrate`。迁移包含照片、转派、评价、聊天、通知、提醒记录；聊天旧事件补偿遵循原接收人快照，新事件仅进入统一通知中心。细节见各issue文档。
 3. 在启动服务前执行 `python manage.py prepare_ticket_photo_storage`，校验私有照片目录权限；失败时先处理错误。数据库与私有目录需属于同一实例。
-4. 以实际应用账号配置每日备份任务和 `tools/install_confirmation_reminder_task.ps1` 小时任务。先用 `-DescribeOnly` 核对路径，再注册；脚本不会加载`.env`或继承另一个服务进程的环境变量，调度环境应明确配置与应用一致的 `DJANGO_DATABASE_PATH`、`DJANGO_PRIVATE_DOCUMENT_ROOT`、`DJANGO_OPERATIONS_ROOT` 等变量。
+4. 以实际应用账号配置每日备份任务和 `tools/install_confirmation_reminder_task.ps1` 小时任务。先用 `-DescribeOnly` 核对路径，再注册；脚本不会继承应用服务进程的环境变量。通过 Django 运行的命令会读取项目根目录的 `.env`。调度环境应与应用使用一致的 `DJANGO_DATABASE_PATH`、`DJANGO_PRIVATE_DOCUMENT_ROOT`、`DJANGO_OPERATIONS_ROOT` 等变量。
 5. 执行 `python manage.py send_confirmation_reminders` 手工补跑；每轮一次最多补发一条，后续间隔按实际发送时间至少48小时，最多三条。确认/退回/终态即时停止旧轮。运行失败返回非零并记录安全日志。
 6. 启动后使用真实管理员与测试业务账号检查照片私有读取、转派后权限、聊天通知、确认/评价、统计和分页。检查每日及小时任务的 `LastTaskResult=0`、最近执行时间与应用日志。此处由部署负责人执行，开发验收不注册机器计划任务。
 
@@ -138,7 +138,7 @@ node --test tests/js/*.cjs
 
 按[任务 35 资源说明](issue-59-p2-baseline.md#外部资源及应用边界)区分开发验证与正式启用。使用合成名单、模拟资质材料和测试邮箱。#65 验证投递状态、去重和有限重试，#66 验证发送、验证码和服务商响应，并记录联合验收结果。开发机不注册计划任务，不备份个人文件。#65 的实现、表结构和 #66 适配接口见[任务38投递说明](issue-65-notification-delivery.md)。
 
-普通业务邮件默认关闭（`DJANGO_NOTIFICATION_EMAIL_ENABLED=False`），发送方由 #66 通过 `DJANGO_NOTIFICATION_EMAIL_PROVIDER` 配置。开启前先确认供应商授权、额度、发信地址和凭据；升级执行 `python manage.py migrate`。部署负责人按重试间隔在部署环境配置周期任务执行 `python manage.py send_notification_deliveries`，先用 `--limit` 小批量核对；可使用 `tools/install_notification_delivery_task.ps1`（先 `-DescribeOnly`，默认每 1 分钟，不加载 `.env`，须为任务配置与应用一致的环境变量）。只有配置好发送方并开启通道后才注册该任务；通道关闭时命令拒绝执行，已登记意图保留，重新开启后继续扫描。任务不保存收件地址和正文，投递结果与失败代码可在通知应用内核对。
+普通业务邮件默认关闭（`DJANGO_NOTIFICATION_EMAIL_ENABLED=False`），发送方由 #66 通过 `DJANGO_NOTIFICATION_EMAIL_PROVIDER` 配置。开启前先确认供应商授权、额度、发信地址和凭据；升级执行 `python manage.py migrate`。部署负责人按重试间隔在部署环境配置周期任务执行 `python manage.py send_notification_deliveries`，先用 `--limit` 小批量核对；可使用 `tools/install_notification_delivery_task.ps1`（先 `-DescribeOnly`，默认每 1 分钟。命令读取项目根目录的 `.env`，任务进程的环境变量优先）。只有配置好发送方并开启通道后才注册该任务；通道关闭时命令拒绝执行，已登记意图保留，重新开启后继续扫描。任务不保存收件地址和正文，投递结果与失败代码可在通知应用内核对。
 
 正式导入名单前核实学院授权、维护人、访问范围和保留期限。仅授权管理员可导入。SMTP 由部署负责人单独配置测试与正式凭据、发信地址、加密方式和配额。凭据和真实名单不得提交到仓库。记录脱敏投递结果与失败原因。邮件异常时保留站内通知，暂停业务邮件任务，排查配置、配额和未知投递，禁止绕过注册验证或重放失效验证码。
 

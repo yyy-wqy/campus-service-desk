@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 
 from .contracts import DeliveryResult, DeliveryStatus, VerifiedDeliveryLookup
 from enum import StrEnum
-from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
@@ -13,6 +12,8 @@ from django.core.mail import EmailMessage, get_connection
 from django.core.validators import validate_email
 from django.core.mail.backends.smtp import EmailBackend
 from django.views.decorators.debug import sensitive_variables
+
+from .smtp_setup import business_portal_origin
 
 
 class SimulationStatus(StrEnum):
@@ -106,11 +107,7 @@ class SmtpNotificationProvider:
         self.query = query
 
     def send(self, request):
-        origin = urlsplit(settings.NOTIFICATION_PORTAL_ORIGIN)
-        if (origin.scheme not in {"http", "https"} or not origin.hostname
-                or origin.username or origin.password or origin.path not in {"", "/"}
-                or origin.query or origin.fragment):
-            raise ImproperlyConfigured("Configure a public site origin.")
+        origin = business_portal_origin(settings.NOTIFICATION_PORTAL_ORIGIN)
         path = request.portal_url
         if (request.template != "generic_update" or not path.startswith("/")
                 or path.startswith("//") or "\\" in path):
