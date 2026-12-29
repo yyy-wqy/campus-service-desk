@@ -52,4 +52,24 @@
   }
   for (const field of [place, kind, area]) field.addEventListener("change", update);
   update();
+
+  const date = document.getElementById("id_visit_date");
+  const time = document.getElementById("id_preferred_visit_time");
+  if (!date || !time) return;
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  function updateSlots() {
+    const now = new Date();
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(now);
+    date.min = today;
+    const cutoff = date.value === today ? clock.format(now) : "";
+    for (const option of time.options) {
+      option.disabled = !!option.value && option.value <= cutoff;
+    }
+    if (time.value && time.value <= cutoff) time.value = "";
+  }
+  date.addEventListener("change", updateSlots);
+  time.addEventListener("focus", updateSlots);
+  updateSlots();
 })();

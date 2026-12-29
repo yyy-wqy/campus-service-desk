@@ -218,6 +218,8 @@ svg { display: block; }
   width: 100%; padding: 13px 14px; color: var(--ink-950); background: var(--paper); border: 1px solid var(--border); border-radius: 11px; outline: 0;
 }
 .ticket-form textarea { resize: vertical; }
+.ticket-form .visit-date { grid-column-start: 1; min-width: 0; }
+.ticket-form input[type="date"] { min-width: 0; }
 .ticket-form input:focus, .ticket-form select:focus, .ticket-form textarea:focus { border-color: #55b795; box-shadow: 0 0 0 4px rgb(61 204 152 / 11%); }
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .ticket-list { display: grid; gap: 12px; }

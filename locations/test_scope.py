@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.test import TestCase
 
 from accounts.models import User
@@ -20,6 +21,20 @@ def make_user(username, role=User.Role.STUDENT, approved=True):
         ),
         phone=f"137{username[-8:]}",
     )
+
+
+class FaultCategorySeedTests(TestCase):
+    def test_seed_preserves_role_limits_and_disabled_categories(self):
+        call_command("seed_fault_categories")
+        student = User(role=User.Role.STUDENT)
+        teacher = User(role=User.Role.TEACHER)
+        self.assertEqual(reportable_categories(student).count(), 10)
+        self.assertEqual(reportable_categories(teacher).count(), 11)
+        self.assertFalse(reportable_categories(student).filter(is_teacher_only=True).exists())
+        FaultCategory.objects.filter(name="照明灯具").update(is_active=False)
+        call_command("seed_fault_categories")
+        self.assertEqual(FaultCategory.objects.count(), 11)
+        self.assertEqual(reportable_categories(student).count(), 9)
 
 
 class RepairScopeTests(TestCase):
