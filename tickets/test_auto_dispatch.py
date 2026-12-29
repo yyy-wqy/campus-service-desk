@@ -42,6 +42,79 @@ class DispatchFixture(RecommendationFixtureMixin):
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class SubmissionDispatchTests(RecommendationFixtureMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.switch = configure_dispatch(category_id=self.category.pk, actor=self.admin,
+                                         enabled=True, expected=0)
+
+    def test_student_form_assigns_immediately_and_balances_load(self):
+        self.client.force_login(self.student)
+        response = self.client.post(reverse("tickets:create"), {
+            "building": self.teaching_building.pk, "fault_category": self.category.pk,
+            "title": "走廊灯具故障", "description": "教室前门灯具无法点亮。",
+            "location_kind": "room", "room_number": "A301",
+            "current_assignee": self.other_maintenance.pk,
+        }, follow=True)
+        self.assertContains(response, "已自动分派维修人员")
+        first = Ticket.objects.latest("pk")
+        self.assertEqual(first.status, Ticket.Status.PENDING_WORK)
+        self.assertEqual(first.department, self.department)
+        self.assertEqual(first.current_assignee, self.maintenance)
+        self.assertTrue(first.history.get(event_type="status_changed").metadata["automatic"])
+        self.assertTrue(first.history.get(event_type="assigned").metadata["automatic"])
+        self.assertEqual(first.dispatch_records.get().outcome, "assigned")
+        self.assertEqual(Notification.objects.get(event__ticket=first, event__kind="assigned").recipient,
+                         self.maintenance)
+        second = self.create_valid_ticket()
+        self.assertEqual(second.current_assignee, self.other_maintenance)
+        self.assertEqual(run_dispatch(), [])
+
+    def test_no_match_holds_for_manual_processing(self):
+        DispatchRule.objects.create(category=self.category, code=self.rule.code, skill="家具")
+        ticket = self.create_valid_ticket()
+        self.assertTrue(ticket.awaiting_assignment)
+        self.assertEqual(ticket.dispatch_records.get().outcome, "manual")
+        self.assertEqual(run_dispatch(), [])
+        self.assertFalse(NotificationEvent.objects.filter(ticket=ticket, kind="assigned").exists())
+
+    def test_missing_department_requires_manual_acceptance(self):
+        self.category.suggested_department = None
+        self.category.save()
+        ticket = self.create_valid_ticket()
+        self.assertEqual(ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertEqual(ticket.dispatch_records.get().outcome, "manual")
+        self.assertIsNone(ticket.current_assignee_id)
+
+    def test_disabled_category_and_teacher_stay_manual(self):
+        teacher = self.create_valid_ticket(reporter=self.teacher)
+        self.assertEqual(teacher.status, Ticket.Status.PENDING_ACCEPTANCE)
+        configure_dispatch(category_id=self.category.pk, actor=self.admin, enabled=False,
+                           expected=self.switch.pk)
+        self.assertEqual(self.create_valid_ticket().status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertFalse(DispatchRecord.objects.exists())
+
+    def test_revoked_authorization_prevents_automatic_acceptance(self):
+        self.admin.is_active = False
+        self.admin.save()
+        ticket = self.create_valid_ticket()
+        self.assertIn("权限", ticket.dispatch_records.get().reason)
+        self.assertEqual(ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertIsNone(ticket.current_assignee_id)
+
+    def test_acceptance_failure_preserves_submission(self):
+        with self.assertLogs("tickets.auto_dispatch", "ERROR"), patch(
+            "tickets.auto_dispatch._attempt", side_effect=RuntimeError
+        ):
+            ticket = self.create_valid_ticket()
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertIsNone(ticket.current_assignee_id)
+        self.assertEqual(ticket.history.get().event_type, "created")
+        self.assertFalse(NotificationEvent.objects.filter(ticket=ticket, kind="accepted").exists())
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class AutoDispatchTests(DispatchFixture, TestCase):
     def test_disabled_preview_and_web_controls(self):
         self.queue(self.ticket)
@@ -98,8 +171,9 @@ class AutoDispatchTests(DispatchFixture, TestCase):
         self.assert_one_assignment()
 
     def test_order_load_idempotency_and_transfer(self):
+        second = self.create_valid_ticket()
         self.enable()
-        second = self.queue(self.create_valid_ticket())
+        second = self.queue(second)
         set_ticket_priority(ticket=second, actor=self.admin, priority="urgent")
         first, last = run_dispatch()
         self.assertEqual([first.ticket_id, last.ticket_id], [second.pk, self.ticket.pk])
@@ -135,9 +209,9 @@ class AutoDispatchTests(DispatchFixture, TestCase):
         self.assert_one_assignment()
 
     def test_skip_non_queue_frozen_and_terminal(self):
-        self.enable()
         pending = self.create_valid_ticket()
         orphan = self.create_valid_ticket()
+        self.enable()
         Ticket.objects.filter(pk=orphan.pk).update(status="pending_work", department=self.department)
         application = submit_cancellation(ticket=self.queued, actor=self.student)
         self.assertIsNone(dispatch_one(**self.trigger))
@@ -195,6 +269,7 @@ class AutoDispatchTests(DispatchFixture, TestCase):
         self.assert_one_assignment()
 
     def test_recommendation_failure_and_revoked_authority(self):
+        second = self.create_valid_ticket()
         self.enable()
         with self.assertLogs("tickets.auto_dispatch", "ERROR"), patch(
             "tickets.auto_dispatch.record_recommendation", side_effect=RuntimeError
@@ -202,7 +277,7 @@ class AutoDispatchTests(DispatchFixture, TestCase):
             result = dispatch_one(**self.trigger)
         self.assertEqual(result.rule_id, self.rule.pk)
         self.assertEqual(result.outcome, "manual")
-        second = self.queue(self.create_valid_ticket())
+        second = self.queue(second)
         self.admin.is_active = False
         self.admin.save()
         result, = run_dispatch()
@@ -226,8 +301,9 @@ class AutoDispatchTests(DispatchFixture, TestCase):
         self.assertFalse(NotificationEvent.objects.filter(kind="assigned").exists())
 
     def test_manual_when_disabled_and_immediate_run_audits_actual_manager(self):
+        second = self.create_valid_ticket()
         self.enable()
-        second = self.queue(self.create_valid_ticket())
+        second = self.queue(second)
         manager = type(self.admin).objects.create_user(
             username="second-admin", role="admin", approval_status="approved",
         )
@@ -243,9 +319,9 @@ class AutoDispatchTests(DispatchFixture, TestCase):
         self.assertEqual(result.current_assignee, self.other_maintenance)
 
     def test_disabled_department_and_removed_worker_without_department_change(self):
-        self.enable()
         assigned = accept_and_assign_ticket(ticket=self.create_valid_ticket(), actor=self.admin,
                                             worker=self.maintenance)
+        self.enable()
         transfer_ticket(ticket_id=assigned.pk, actor=self.admin, worker=None,
                         version=assigned.repair_version, reason="暂时撤下处理人")
         self.department.is_active = False

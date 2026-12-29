@@ -132,7 +132,7 @@ def _create_ticket_once(
                 event_type=TicketHistory.EventType.CREATED,
                 actor=reporter,
                 to_status=Ticket.Status.PENDING_ACCEPTANCE,
-                description="报修人提交工单，等待管理员受理。",
+                description="报修人提交工单。",
                 metadata={"number": ticket.number},
             )
         except OperationalError:
@@ -142,6 +142,9 @@ def _create_ticket_once(
                 "工单暂时无法提交，请稍后重试。"
             ) from exc
         persist_photos(ticket, reporter, validated_photos, saved_photos)
+        if reporter.role == User.Role.STUDENT:
+            from .auto_dispatch import dispatch_new_submission
+            return dispatch_new_submission(ticket)
         return ticket
 
 
@@ -327,7 +330,8 @@ def record_assignment(ticket, manager, old_status, description, basis=None):
     )
 
 
-def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=None, selection_reason=""):
+def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=None,
+                             selection_reason="", automatic=False):
     """Accept into the department queue or accept and assign in one transaction."""
     from .repair_services import RepairConflict, _check_version, require_repair_unfrozen
 
@@ -358,9 +362,10 @@ def accept_and_assign_ticket(*, ticket, actor, worker, department=None, version=
                 actor=manager,
                 from_status=old_status,
                 to_status=Ticket.Status.PENDING_WORK,
-                description=(f"管理员受理工单，承办部门为{target.name}。"
+                description=(("系统自动受理工单" if automatic else "管理员受理工单")
+                             + f"，承办部门为{target.name}。"
                              + ("已完成首次分派。" if current_worker else "已进入待分派队列。")),
-                metadata={"action": "accepted", **department_metadata(locked),
+                metadata={"action": "accepted", "automatic": automatic, **department_metadata(locked),
                           "version": locked.repair_version},
             )
             if current_worker:

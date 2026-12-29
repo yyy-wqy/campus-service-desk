@@ -3,7 +3,8 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from accounts.models import User
-from locations.models import Building, FaultCategory, PublicAreaOption, StudentHousing
+from locations.models import Building, FaultCategory, MaintenanceDepartment, PublicAreaOption, StudentHousing
+from tickets.models import DispatchRule, DispatchSwitch
 from locations.scope import (
     validate_repair_scope,
     reportable_buildings,
@@ -24,6 +25,62 @@ def make_user(username, role=User.Role.STUDENT, approved=True):
 
 
 class FaultCategorySeedTests(TestCase):
+    def setUp(self):
+        # Exercise the standalone command independently of the migration.
+        DispatchRule.objects.all().delete()
+        FaultCategory.objects.all().delete()
+        MaintenanceDepartment.objects.all().delete()
+
+    def test_default_routes_are_repeatable_and_do_not_enable_dispatch(self):
+        call_command("seed_fault_categories")
+        call_command("seed_fault_categories")
+        self.assertEqual(MaintenanceDepartment.objects.count(), 4)
+        self.assertEqual(DispatchRule.objects.count(), 10)
+        self.assertEqual(DispatchRule.objects.values("category").distinct().count(), 10)
+        rule = DispatchRule.objects.get(category__name="空调与风扇")
+        self.assertEqual(rule.category.suggested_department.name, "设备维修部")
+        self.assertEqual((rule.code, rule.skill), ("v1.equipment", "制冷通风"))
+        self.assertFalse(DispatchRule.objects.filter(category__name="其他故障").exists())
+        self.assertFalse(DispatchSwitch.objects.exists())
+
+    def test_existing_configuration_and_disabled_departments_are_preserved(self):
+        custom = MaintenanceDepartment.objects.create(name="校区专班")
+        MaintenanceDepartment.objects.create(name="水电维修部", is_active=False)
+        category = FaultCategory.objects.create(name="网络与通信", suggested_department=custom)
+        lighting = FaultCategory.objects.create(name="照明灯具")
+        ac = FaultCategory.objects.create(name="空调与风扇")
+        for skill in ("空调", "风扇"):
+            DispatchRule.objects.create(category=ac, code="v1.equipment", skill=skill)
+        call_command("seed_fault_categories", "--enable-existing-rules")
+        category.refresh_from_db()
+        lighting.refresh_from_db()
+        self.assertEqual(FaultCategory.objects.count(), 3)
+        self.assertEqual(category.suggested_department, custom)
+        self.assertIsNone(lighting.suggested_department_id)
+        self.assertFalse(MaintenanceDepartment.objects.get(name="水电维修部").is_active)
+        self.assertEqual(DispatchRule.objects.count(), 2)
+        self.assertEqual(DispatchRule.objects.filter(category=ac).latest("pk").skill, "风扇")
+
+    def test_existing_categories_require_explicit_rule_opt_in(self):
+        category = FaultCategory.objects.create(name="照明灯具")
+        duplicate = FaultCategory.objects.create(name="照明灯具")
+        for _ in range(2):
+            call_command("seed_fault_categories")
+        self.assertFalse(DispatchRule.objects.exists())
+
+        for _ in range(2):
+            call_command("seed_fault_categories", "--enable-existing-rules")
+        self.assertEqual(DispatchRule.objects.count(), 2)
+        for existing in (category, duplicate):
+            rule = DispatchRule.objects.get(category=existing)
+            self.assertEqual((rule.code, rule.skill), ("v1.electrical", "照明"))
+        self.assertFalse(DispatchSwitch.objects.exists())
+
+        # Routine seeding must not restore a rule removed by an administrator.
+        DispatchRule.objects.filter(category=category).delete()
+        call_command("seed_fault_categories")
+        self.assertFalse(DispatchRule.objects.filter(category=category).exists())
+
     def test_seed_preserves_role_limits_and_disabled_categories(self):
         call_command("seed_fault_categories")
         student = User(role=User.Role.STUDENT)
@@ -215,7 +272,9 @@ class RepairScopeTests(TestCase):
             ["1号宿舍楼", "1号教学楼"],
         )
         self.assertEqual(
-            list(reportable_categories(self.student).values_list("name", flat=True)),
+            list(reportable_categories(self.student).filter(
+                pk__in=[self.normal.pk, self.teacher_only.pk],
+            ).values_list("name", flat=True)),
             ["灯具损坏"],
         )
         self.assertEqual(
