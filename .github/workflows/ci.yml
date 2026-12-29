@@ -17,7 +17,6 @@ jobs:
         shell: bash
     env:
       AI_API_KEY: ""
-      DJANGO_NOTIFICATION_EMAIL_ENABLED: "False"
       PYTHONUNBUFFERED: "1"
       COVERAGE_INCLUDE: "*/services.py,*/views.py,*_services.py,*_views.py"
       COVERAGE_OMIT: "*/test_*.py"

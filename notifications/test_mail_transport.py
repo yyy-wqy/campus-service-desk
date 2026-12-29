@@ -4,16 +4,9 @@ from unittest.mock import patch
 from django.core.mail import EmailMessage
 from django.test import SimpleTestCase, override_settings
 
-from django.test import TestCase
-from django.urls import reverse
-from email import message_from_bytes
-from email.policy import default
 
-from .contracts import DeliveryKey, DeliveryResult, DeliveryStatus
-from .delivery import dispatch_due_deliveries
-from .mail_transport import AccountEvidence, SmtpNotificationProvider, send_message
-from .models import Notification, NotificationDelivery, NotificationPreference
-from .test_delivery import DELIVERY_SETTINGS, DeliveryFixtureMixin
+from .contracts import DeliveryStatus
+from .mail_transport import send_message
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
@@ -51,57 +44,3 @@ class SmtpTransportTests(SimpleTestCase):
         self.factory.side_effect = TimeoutError()
         self.assertEqual(send_message(self.message), DeliveryStatus.RETRYABLE_FAILURE)
         self.smtp.sendmail.assert_not_called()
-
-
-@override_settings(**{
-    **DELIVERY_SETTINGS,
-    "NOTIFICATION_EMAIL_PROVIDER": "notifications.mail_transport.SmtpNotificationProvider",
-    "NOTIFICATION_PORTAL_ORIGIN": "https://campus.example.invalid",
-    "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
-})
-class BusinessSmtpTests(DeliveryFixtureMixin, TestCase):
-    @patch("django.core.mail.backends.smtp.smtplib.SMTP")
-    def test_dispatch_uses_notification_detail_and_recipient(self, smtp):
-        _, event, record = self.event_for()
-        dispatch_due_deliveries()
-        record.refresh_from_db()
-        self.assertEqual(record.status, NotificationDelivery.Status.ACCEPTED)
-        _, recipients, payload = smtp.return_value.sendmail.call_args.args
-        self.assertEqual(recipients, [self.student.email])
-        notification = Notification.objects.get(event=event, recipient=self.student)
-        path = reverse("notifications:detail", args=[notification.pk])
-        self.assertIn("https://campus.example.invalid" + path,
-                      message_from_bytes(payload, policy=default).get_content())
-
-    @patch("django.core.mail.backends.smtp.smtplib.SMTP")
-    def test_disabled_preference_skips_smtp(self, smtp):
-        NotificationPreference.objects.create(user=self.student, business_email_enabled=False)
-        self.event_for()
-        dispatch_due_deliveries()
-        smtp.assert_not_called()
-
-    @patch("django.core.mail.backends.smtp.smtplib.SMTP")
-    def test_unknown_response_is_not_resent(self, smtp):
-        smtp.return_value.sendmail.side_effect = smtplib.SMTPServerDisconnected()
-        _, _, record = self.event_for()
-        dispatch_due_deliveries()
-        dispatch_due_deliveries()
-        record.refresh_from_db()
-        self.assertEqual(record.status, NotificationDelivery.Status.UNKNOWN)
-        smtp.return_value.sendmail.assert_called_once()
-
-class LookupAdapterTests(SimpleTestCase):
-    def test_only_unique_account_and_key_match_reaches_shared_reconciliation(self):
-        from django.utils import timezone
-
-        key = DeliveryKey(4, 9, "email")
-        current = DeliveryResult(key, DeliveryStatus.UNKNOWN)
-        failure = DeliveryResult(key, DeliveryStatus.RETRYABLE_FAILURE, "ref", timezone.now())
-        evidence = AccountEvidence("original", failure)
-        records = [AccountEvidence("other", failure)]
-        provider = SmtpNotificationProvider(account="original", query=lambda account, key: records)
-        self.assertIsNone(provider.lookup(current))
-        records.append(evidence)
-        self.assertEqual(current.reconcile_lookup(provider.lookup(current)), failure)
-        records.append(evidence)
-        self.assertIsNone(provider.lookup(current))

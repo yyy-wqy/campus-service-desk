@@ -1,19 +1,16 @@
 """Send one private message and distinguish acceptance from delivery evidence."""
 
 import smtplib
-from dataclasses import dataclass, field
 
-from .contracts import DeliveryResult, DeliveryStatus, VerifiedDeliveryLookup
+from .contracts import DeliveryStatus
 from enum import StrEnum
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.core.mail import EmailMessage, get_connection
-from django.core.validators import validate_email
+from django.core.mail import get_connection
 from django.core.mail.backends.smtp import EmailBackend
 from django.views.decorators.debug import sensitive_variables
 
-from .smtp_setup import business_portal_origin
 
 
 class SimulationStatus(StrEnum):
@@ -89,55 +86,3 @@ def send_message(message, *, private=False):
         return SimulationStatus.SIMULATED
     # Other backends must provide an explicit adapter to report acceptance.
     return DeliveryStatus.UNKNOWN
-
-
-@dataclass(frozen=True)
-class AccountEvidence:
-    """One record returned by an authenticated provider-account query."""
-
-    account: str = field(repr=False)
-    result: DeliveryResult
-
-
-class SmtpNotificationProvider:
-    idempotent_retry_supported = False
-
-    def __init__(self, *, account=None, query=None):
-        self.account = account
-        self.query = query
-
-    def send(self, request):
-        origin = business_portal_origin(settings.NOTIFICATION_PORTAL_ORIGIN)
-        path = request.portal_url
-        if (request.template != "generic_update" or not path.startswith("/")
-                or path.startswith("//") or "\\" in path):
-            raise ValueError("Invalid business notification request.")
-        validate_email(request.destination)
-        url = f"{origin.scheme}://{origin.netloc}{path}"
-        message = EmailMessage(
-            "校园智办 · 服务通知", f"你有一条新的服务通知，请登录查看。\n\n{url}",
-            to=[request.destination],
-        )
-        if settings.EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend":
-            raise ImproperlyConfigured("Configure the SMTP backend for business email.")
-        return DeliveryResult(request.key, send_message(message, private=True))
-
-    def lookup(self, delivery):
-        # Standard SMTP has no query. A provider-specific client can supply
-        # authenticated records scoped to the original account and logical key.
-        if not self.account or self.query is None:
-            return None
-        try:
-            matches = [
-                record.result for record in self.query(self.account, delivery.key) or ()
-                if record.account == self.account and record.result.key == delivery.key
-            ]
-        except OSError:
-            return None
-        if len(matches) != 1:
-            return None
-        result = matches[0]
-        reference = result.provider_reference
-        if not reference or reference.strip() != reference:
-            return None
-        return VerifiedDeliveryLookup(result)

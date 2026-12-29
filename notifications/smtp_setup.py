@@ -1,9 +1,7 @@
 import smtplib
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from urllib.parse import urlsplit
 
-from django.core.exceptions import ImproperlyConfigured
 from django.core.mail import EmailMessage
 from django.core.management.base import CommandError
 from dotenv import set_key
@@ -34,20 +32,6 @@ def check_smtp_connection(backend, *, test_recipient=None):
             backend.close()
         except OSError:
             pass
-
-
-def business_portal_origin(value):
-    try:
-        origin = urlsplit(value)
-        # Validate explicit ports as well as the host.
-        origin.port
-    except ValueError:
-        raise ImproperlyConfigured("请配置有效的工单通知站点源地址。") from None
-    if (origin.scheme not in {"http", "https"} or not origin.hostname
-            or origin.username or origin.password or origin.path not in {"", "/"}
-            or origin.query or origin.fragment):
-        raise ImproperlyConfigured("工单通知地址只包含协议、主机和可选端口。")
-    return origin
 
 
 def update_environment_file(path, settings):

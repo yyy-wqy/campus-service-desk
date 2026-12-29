@@ -26,9 +26,9 @@ class ConfigureQqSmtpTests(SimpleTestCase):
         override.enable()
         self.addCleanup(override.disable)
 
-    def test_shared_sender_configures_all_three_flows(self, smtp, getpass, input, tty):
+    def test_sender_configures_account_email(self, smtp, getpass, input, tty):
         output = StringIO()
-        call_command("configure_qq_smtp", "--work-order-origin", "https://campus.example.edu/", stdout=output)
+        call_command("configure_qq_smtp", stdout=output)
         smtp.return_value.login.assert_called_once_with("sender@qq.com", "mock-authorization-code")
         smtp.return_value.sendmail.assert_not_called()
         values = dotenv_values(self.env_path)
@@ -36,8 +36,6 @@ class ConfigureQqSmtpTests(SimpleTestCase):
         self.assertEqual(values["DJANGO_DEFAULT_FROM_EMAIL"], "sender@qq.com")
         self.assertEqual(values["DJANGO_EMAIL_PORT"], "465")
         self.assertEqual(values["DJANGO_EMAIL_USE_SSL"], "True")
-        self.assertEqual(values["DJANGO_NOTIFICATION_EMAIL_ENABLED"], "True")
-        self.assertEqual(values["DJANGO_NOTIFICATION_PORTAL_ORIGIN"], "https://campus.example.edu")
         self.assertEqual(values["DJANGO_DEBUG"], "False")
         self.assertIn("# local settings", self.env_path.read_text(encoding="utf8"))
         self.assertNotIn("mock-authorization-code", output.getvalue())
@@ -50,15 +48,8 @@ class ConfigureQqSmtpTests(SimpleTestCase):
         self.assertEqual(self.env_path.read_bytes(), self.original)
         self.assertEqual(list(self.project.iterdir()), [self.env_path])
 
-    def test_registration_only_keeps_business_notifications_opt_in(self, smtp, getpass, input, tty):
+    def test_account_email_does_not_configure_business_notifications(self, smtp, getpass, input, tty):
         call_command("configure_qq_smtp", stdout=StringIO())
         values = dotenv_values(self.env_path)
         self.assertNotIn("DJANGO_NOTIFICATION_EMAIL_ENABLED", values)
         self.assertNotIn("DJANGO_NOTIFICATION_EMAIL_PROVIDER", values)
-
-    def test_invalid_work_order_origin_does_not_open_smtp(self, smtp, getpass, input, tty):
-        with self.assertRaises(CommandError):
-            call_command("configure_qq_smtp", "--work-order-origin", "https://campus.example.edu:bad")
-        smtp.assert_not_called()
-        getpass.assert_not_called()
-        self.assertEqual(self.env_path.read_bytes(), self.original)
