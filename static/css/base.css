@@ -177,11 +177,21 @@ svg { display: block; }
 .ticket-icon svg { width: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
 
 .progress-track { position: relative; z-index: 1; margin: 24px 0 0; padding: 0; list-style: none; }
-.progress-track li { display: grid; position: relative; grid-template-columns: 18px 1fr; gap: 12px; min-height: 60px; color: #789493; }
+.progress-track li { display: grid; position: relative; grid-template-columns: 18px 1fr; gap: 12px; min-height: 60px; color: #9db4b2; }
 .progress-track li::before { position: absolute; top: 17px; bottom: -3px; left: 5px; width: 1px; background: #315153; content: ""; }
 .progress-track li:last-child::before { display: none; }
 .progress-track li > span { width: 11px; height: 11px; margin-top: 4px; background: #315153; border: 2px solid var(--ink-950); border-radius: 50%; box-shadow: 0 0 0 1px #416466; }
 .progress-track li div { display: flex; flex-direction: column; gap: 3px; }
+.home-hero.home-hero-centered { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+.home-hero-centered h1 { max-width: 12em; margin-inline: auto; text-wrap: balance; }
+.home-hero-centered .hero-summary { margin-inline: auto; text-wrap: balance; }
+.home-hero-centered .hero-actions { justify-content: center; }
+.hero-visual { min-width: 0; overflow-wrap: anywhere; }
+.hero-visual::after { pointer-events: none; }
+.hero-visual p { color: #bed0ce; line-height: 1.8; }
+.progress-actions { position: relative; z-index: 1; display: flex; justify-content: space-between; margin-top: 18px; }
+.progress-actions a { color: #90f0c9; font-size: 14px; font-weight: 600; }
+.progress-actions a:hover { text-decoration: underline; }
 .progress-track strong { font-size: 13px; font-weight: 600; }
 .progress-track small { font-size: 11px; }
 .progress-track .is-complete, .progress-track .is-current { color: var(--paper); }

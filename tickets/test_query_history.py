@@ -74,6 +74,26 @@ class TicketQueryHistoryTests(TestCase):
             current_assignee=cls.users["worker_b"],
         )
 
+    def test_home_shows_only_visible_work_and_real_history(self):
+        url = reverse("core:home")
+        self.assertNotContains(self.client.get(url), "hero-visual")
+        self.client.force_login(self.users["worker_a"])
+        response = self.client.get(url)
+        self.assertContains(response, self.second.number)
+        self.assertNotContains(response, self.other.number)
+        self.assertContains(response, reverse("tickets:detail", args=[self.second.pk]))
+        self.assertEqual(list(response.context["recent_events"]), list(self.second.history.all()))
+
+    def test_home_prefers_open_tickets_then_latest_closed_ticket(self):
+        self.client.force_login(self.users["student_a"])
+        Ticket.objects.filter(pk=self.second.pk).update(status=Ticket.Status.COMPLETED)
+        response = self.client.get(reverse("core:home"))
+        self.assertContains(response, self.first.number)
+        self.assertContains(response, "取消申请待审核")
+        self.assertNotContains(response, self.other.number)
+        Ticket.objects.filter(pk=self.first.pk).update(status=Ticket.Status.CANCELLED, cancellation_pending=False)
+        self.assertContains(self.client.get(reverse("core:home")), self.second.number)
+
     def list_ids(self, response):
         self.assertEqual(response.status_code, 200)
         return {ticket.pk for ticket in response.context["tickets"]}
