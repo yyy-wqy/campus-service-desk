@@ -15,18 +15,20 @@ DEFAULT_ROUTES = {
 }
 
 
-def seed_defaults(apps, alias, *, fill_missing=False):
+def seed_defaults(apps, alias, *, fill_missing=False, enable_existing_rules=False):
     categories = apps.get_model("locations", "FaultCategory").objects.using(alias)
     departments = apps.get_model("locations", "MaintenanceDepartment").objects.using(alias)
     rules = apps.get_model("tickets", "DispatchRule").objects.using(alias)
 
     added = created_count = linked = rule_count = 0
+    new_category_ids = set()
     if fill_missing or not categories.exists():
         # Category names are not unique. Never replace, merge or reactivate existing rows.
         existing = set(categories.values_list("name", flat=True))
         for name in (*DEFAULT_ROUTES, "其他故障"):
             if name not in existing:
-                categories.create(name=name, is_teacher_only=name == "教学多媒体设备")
+                category = categories.create(name=name, is_teacher_only=name == "教学多媒体设备")
+                new_category_ids.add(category.pk)
                 added += 1
 
     targets = {}
@@ -45,7 +47,11 @@ def seed_defaults(apps, alias, *, fill_missing=False):
             category.suggested_department_id = department.pk
             category.save(using=alias, update_fields=["suggested_department"])
             linked += 1
-        if not rules.filter(category_id=category.pk).exists():
+        # Rules also gate manual assignments, independently of DispatchSwitch.
+        # Preserve legacy eligibility until an administrator explicitly opts in.
+        if (category.pk in new_category_ids or enable_existing_rules) and not rules.filter(
+            category_id=category.pk,
+        ).exists():
             rules.create(category_id=category.pk, code=code, skill=skill)
             rule_count += 1
     return added, created_count, linked, rule_count

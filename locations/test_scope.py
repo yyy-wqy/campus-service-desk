@@ -51,7 +51,7 @@ class FaultCategorySeedTests(TestCase):
         ac = FaultCategory.objects.create(name="空调与风扇")
         for skill in ("空调", "风扇"):
             DispatchRule.objects.create(category=ac, code="v1.equipment", skill=skill)
-        call_command("seed_fault_categories")
+        call_command("seed_fault_categories", "--enable-existing-rules")
         category.refresh_from_db()
         lighting.refresh_from_db()
         self.assertEqual(FaultCategory.objects.count(), 3)
@@ -60,6 +60,26 @@ class FaultCategorySeedTests(TestCase):
         self.assertFalse(MaintenanceDepartment.objects.get(name="水电维修部").is_active)
         self.assertEqual(DispatchRule.objects.count(), 2)
         self.assertEqual(DispatchRule.objects.filter(category=ac).latest("pk").skill, "风扇")
+
+    def test_existing_categories_require_explicit_rule_opt_in(self):
+        category = FaultCategory.objects.create(name="照明灯具")
+        duplicate = FaultCategory.objects.create(name="照明灯具")
+        for _ in range(2):
+            call_command("seed_fault_categories")
+        self.assertFalse(DispatchRule.objects.exists())
+
+        for _ in range(2):
+            call_command("seed_fault_categories", "--enable-existing-rules")
+        self.assertEqual(DispatchRule.objects.count(), 2)
+        for existing in (category, duplicate):
+            rule = DispatchRule.objects.get(category=existing)
+            self.assertEqual((rule.code, rule.skill), ("v1.electrical", "照明"))
+        self.assertFalse(DispatchSwitch.objects.exists())
+
+        # Routine seeding must not restore a rule removed by an administrator.
+        DispatchRule.objects.filter(category=category).delete()
+        call_command("seed_fault_categories")
+        self.assertFalse(DispatchRule.objects.filter(category=category).exists())
 
     def test_seed_preserves_role_limits_and_disabled_categories(self):
         call_command("seed_fault_categories")

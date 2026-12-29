@@ -2,8 +2,14 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
+from .models import Ticket
+from .services import accept_and_assign_ticket
+from .tests import TicketFixtureMixin
+from .transfer_services import assign_queued_ticket
+from .workflow_forms import DepartmentAssignmentForm, QueueAssignmentForm
 
-class DispatchDefaultsMigrationTests(TransactionTestCase):
+
+class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
     before = ("tickets", "0012_ai_request_quota")
     after = ("tickets", "0013_seed_dispatch_defaults")
 
@@ -45,12 +51,59 @@ class DispatchDefaultsMigrationTests(TransactionTestCase):
         custom = self.categories.create(name="空调与风扇", suggested_department=department)
         disabled = self.categories.create(name="供电与插座", is_active=False)
         lighting = self.categories.create(name="照明灯具")
+        legacy = self.categories.create(name="水管与排水")
+        duplicate = self.categories.create(name="水管与排水")
         self.rules.create(category=lighting, code="v1.electrical", skill="校区照明")
         MigrationExecutor(connection).migrate([self.after])
-        self.assertEqual(self.categories.count(), 11)
+        self.assertEqual(self.categories.count(), 12)
         self.assertEqual(self.categories.get(pk=custom.pk).suggested_department_id, department.pk)
         self.assertFalse(self.categories.get(pk=disabled.pk).is_active)
         self.assertFalse(self.departments.get(name="综合维修部").is_active)
         self.assertFalse(self.rules.filter(category__name__in=["空调与风扇", "供电与插座", "门窗与锁具"]).exists())
         self.assertEqual(self.rules.get(category=lighting).skill, "校区照明")
         self.assertEqual(self.rules.get(category__name="网络与通信").skill, "网络")
+        self.assertFalse(self.rules.filter(category_id__in=[legacy.pk, duplicate.pk]).exists())
+        # A rollback and reapply must not opt these existing categories in either.
+        MigrationExecutor(connection).migrate([self.before])
+        MigrationExecutor(connection).migrate([self.after])
+        self.assertFalse(self.rules.filter(category_id__in=[legacy.pk, duplicate.pk]).exists())
+
+    def test_upgrade_keeps_legacy_manual_assignment_with_dispatch_disabled(self):
+        TicketFixtureMixin.setUpTestData.__func__(type(self))
+        self.department.name = "水电维修部"
+        self.department.save(update_fields=["name"])
+        self.category.name = "照明灯具"
+        self.category.save(update_fields=["name"])
+
+        # This approved legacy worker has no structured certificate. The existing
+        # manual gate permits assignment before the defaults migration.
+        before = accept_and_assign_ticket(
+            ticket=self.create_valid_ticket(), actor=self.admin, worker=self.maintenance,
+        )
+        self.assertEqual(before.current_assignee_id, self.maintenance.pk)
+        pending = self.create_valid_ticket()
+        queued = accept_and_assign_ticket(
+            ticket=self.create_valid_ticket(), actor=self.admin, worker=None,
+        )
+
+        MigrationExecutor(connection).migrate([self.after])
+        self.assertFalse(self.switches.exists())
+        for form in (DepartmentAssignmentForm(ticket=pending), QueueAssignmentForm(ticket=queued)):
+            self.assertTrue(form.fields["worker"].queryset.filter(pk=self.maintenance.pk).exists())
+        assigned = accept_and_assign_ticket(
+            ticket=pending, actor=self.admin, worker=self.maintenance,
+        )
+        self.assertEqual(assigned.current_assignee_id, self.maintenance.pk)
+        assigned = assign_queued_ticket(
+            ticket_id=queued.pk, actor=self.admin, worker=self.maintenance,
+            version=queued.repair_version,
+        )
+        self.assertEqual(assigned.current_assignee_id, self.maintenance.pk)
+
+        new_ticket = self.create_valid_ticket()
+        self.assertEqual(new_ticket.status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertFalse(new_ticket.dispatch_records.exists())
+        assigned = accept_and_assign_ticket(
+            ticket=new_ticket, actor=self.admin, worker=self.maintenance,
+        )
+        self.assertEqual(assigned.current_assignee_id, self.maintenance.pk)
