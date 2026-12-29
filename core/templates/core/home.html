@@ -3,7 +3,7 @@
 {% block title %}首页 | 校园智办{% endblock %}
 
 {% block content %}
-  <section class="home-hero">
+  <section class="home-hero{% if not ticket_list_url %} home-hero-centered{% endif %}">
     <div class="hero-copy">
       <p class="eyebrow">校园事务报修与服务工单管理平台</p>
       {% if user.is_authenticated %}
@@ -18,19 +18,49 @@
         </div>
       {% endif %}
     </div>
-    <div class="hero-visual" aria-label="报修工单处理概览">
-      <div class="visual-header"><span>服务进度</span><span class="status-chip status-processing">处理中</span></div>
-      <div class="ticket-preview">
-        <div class="ticket-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v16l-7-3-7 3V5a2 2 0 0 1 2-2Z"/><path d="M9 8h6M9 12h4"/></svg></div>
-        <div><strong>教学楼照明故障</strong><span>工单 CS202610140018</span></div>
-      </div>
-      <ol class="progress-track">
-        <li class="is-complete"><span></span><div><strong>报修已提交</strong><small>信息记录完成</small></div></li>
-        <li class="is-complete"><span></span><div><strong>管理员已分派</strong><small>维修人员已收到任务</small></div></li>
-        <li class="is-current"><span></span><div><strong>正在处理</strong><small>进度将实时更新</small></div></li>
-        <li><span></span><div><strong>双方确认完成</strong><small>等待维修结果</small></div></li>
-      </ol>
-    </div>
+    {% if ticket_list_url %}
+      <section class="hero-visual" aria-label="服务进度">
+        <div class="visual-header">
+          <span>{% if user.role == "maintenance" %}任务进度{% elif user.role == "admin" %}工单动态{% else %}服务进度{% endif %}</span>
+          {% if ticket %}<span class="status-chip status-processing">{{ ticket.get_status_display }}</span>{% endif %}
+        </div>
+        {% if ticket %}
+          <div class="ticket-preview">
+            <div>
+              <strong>{{ ticket.title }}</strong>
+              <span>工单 {{ ticket.number }}{% if ticket.cancellation_pending %} · 取消申请待审核{% endif %}</span>
+            </div>
+          </div>
+          <ol class="progress-track">
+            {% for event in recent_events %}
+              <li{% if forloop.first %} class="is-current"{% endif %}>
+                <span></span>
+                <div>
+                  <strong>{{ event.get_event_type_display }}{% if event.to_status and event.to_status != event.from_status %} · {{ event.get_to_status_display }}{% endif %}</strong>
+                  <small>{{ event.created_at|date:"Y-m-d H:i" }}</small>
+                </div>
+              </li>
+            {% empty %}
+              <li class="is-current"><span></span><div><strong>报修已提交</strong><small>{{ ticket.created_at|date:"Y-m-d H:i" }}</small></div></li>
+            {% endfor %}
+          </ol>
+          <div class="progress-actions">
+            <a href="{% url 'tickets:detail' ticket.pk %}">查看详情 →</a>
+            <a href="{% url ticket_list_url %}">查看全部</a>
+          </div>
+        {% elif user.role == "maintenance" %}
+          <h2>暂无维修任务</h2>
+          <p>收到分派后，这里会显示任务和处理进度。</p>
+        {% elif user.role == "admin" %}
+          <h2>暂无工单</h2>
+          <p>收到师生报修后，这里会显示工单动态。</p>
+        {% else %}
+          <h2>还没有报修记录</h2>
+          <p>发现设施故障？提交报修后，就能在这里查看进度。</p>
+          <div class="progress-actions"><a href="{% url 'tickets:create' %}">提交报修 →</a></div>
+        {% endif %}
+      </section>
+    {% endif %}
   </section>
 
   <section class="service-section" id="service-flow">

@@ -45,6 +45,14 @@ class RoleNavigationTests(TestCase):
             with self.subTest(role=role, hidden=label):
                 self.assertNotContains(response, label)
 
+    def test_home_without_tickets(self):
+        for role, message in (("student", "还没有报修记录"), ("teacher", "还没有报修记录"),
+                              ("maintenance", "暂无维修任务"), ("admin", "暂无工单")):
+            self.client.force_login(self.users[role])
+            response = self.client.get(reverse("core:home"))
+            self.assertContains(response, message)
+            self.assertNotContains(response, "ticket-preview")
+
     def test_reporter_navigation(self):
         for role in ("student", "teacher"):
             self.assert_navigation(
