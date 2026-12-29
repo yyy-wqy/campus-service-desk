@@ -1,17 +1,51 @@
 {% load static %}
 {% if can_read_chat %}
-<section class="surface-card" id="ticket-chat" data-url="{% url 'chat:messages' ticket.pk %}">
-  <h2>工单沟通</h2>
-  <p>仅报修人与当前维修人员可参与。聊天不替代维修结果或工单确认。</p>
-  <ol id="chat-messages" class="chat-history" aria-label="聊天历史" aria-live="polite" tabindex="0"></ol>
-  <p id="chat-status" role="status">正在加载聊天…</p>
-  <form id="chat-form">
-    {% csrf_token %}
-    <label for="chat-content">文字消息（最多2000字）</label>
-    <textarea id="chat-content" name="content" maxlength="2000" required rows="3" disabled></textarea>
-    <button class="button" id="chat-send" type="submit" disabled>发送</button>
-  </form>
-  <script src="{% static 'js/chat-id.js' %}" defer></script>
-  <script src="{% static 'js/chat.js' %}" defer></script>
+<section class="chat-entry" id="ticket-chat" data-url="{% url 'chat:messages' ticket.pk %}" data-user-id="{{ user.pk }}">
+  <span class="chat-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-8 8H5l-3 2v-10a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M7 9h8M7 13h5"/></svg></span>
+  <div class="chat-entry-copy">
+    <h2>工单沟通</h2>
+    <p>{% if user.pk == ticket.reporter_id %}与维修人员沟通故障情况、上门时间{% else %}与报修人确认故障细节、维修安排{% endif %}</p>
+  </div>
+  <button class="button button-primary chat-open" id="chat-open" type="button" aria-haspopup="dialog" aria-controls="chat-dialog">
+    {% if can_send_chat %}{% if user.pk == ticket.reporter_id %}联系维修员{% else %}联系报修人{% endif %}{% else %}查看聊天记录{% endif %}
+    <span id="chat-unread" class="chat-unread" hidden></span>
+  </button>
+  <noscript><p>请启用浏览器 JavaScript 后打开聊天。</p></noscript>
+  <dialog id="chat-dialog" class="chat-dialog" aria-labelledby="chat-dialog-title" aria-describedby="chat-ticket-context">
+    <div class="chat-window">
+      <header class="chat-header">
+        <span class="chat-peer-avatar" id="chat-peer-avatar" aria-hidden="true">聊</span>
+        <div class="chat-header-copy">
+          <h2 id="chat-dialog-title"><span id="chat-peer-name">{% if user.pk == ticket.reporter_id %}{{ ticket.current_assignee.real_name|default:ticket.current_assignee.username|default:'等待分派维修员' }}{% else %}{{ ticket.reporter.real_name|default:ticket.reporter.username }}{% endif %}</span><span id="chat-peer-role" class="chat-role">{% if user.pk == ticket.reporter_id %}维修员{% else %}报修人{% endif %}</span></h2>
+          <p>工单专属会话</p>
+        </div>
+        <button id="chat-close" class="chat-close" type="button" aria-label="关闭聊天窗口" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="chat-ticket-context" id="chat-ticket-context"><span>{{ ticket.number }}</span><strong>{{ ticket.title }}</strong></div>
+      <div class="chat-conversation">
+        <ol id="chat-messages" class="chat-history" aria-label="聊天记录" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
+        <div class="chat-empty" id="chat-empty">
+          <span class="chat-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-8 8H5l-3 2v-10a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M7 9h8M7 13h5"/></svg></span>
+          <strong id="chat-empty-title">正在加载聊天记录</strong>
+          <p id="chat-empty-hint">稍等片刻，即可查看这张工单的沟通记录。</p>
+        </div>
+        <button id="chat-jump" class="chat-jump" type="button" hidden>查看新消息 ↓</button>
+      </div>
+      <form id="chat-form" class="chat-composer">
+        {% csrf_token %}
+        <p id="chat-status" class="chat-status" role="status">正在连接会话…</p>
+        <label class="chat-input-label" for="chat-content">发送消息</label>
+        <textarea id="chat-content" name="content" maxlength="2000" required rows="3" placeholder="输入消息，和对方沟通…" aria-describedby="chat-status chat-input-hint" disabled></textarea>
+        <div class="chat-composer-actions">
+          <span id="chat-input-hint">Enter 发送 · Shift + Enter 换行</span>
+          <span id="chat-count" class="chat-count">0 / 2000</span>
+          <button class="button button-primary" id="chat-send" type="submit" disabled>发送<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 9-18 9 3-9-3-9ZM6 12h15"/></svg></button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+  {# Keep the dialog markup and its controller on the same asset version. #}
+  <script src="{% static 'js/chat-id.js' %}?v=chat-dialog-1" defer></script>
+  <script src="{% static 'js/chat.js' %}?v=chat-dialog-1" defer></script>
 </section>
 {% endif %}

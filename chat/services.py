@@ -44,7 +44,10 @@ def read_messages(*, ticket_id, actor, after=0):
                 raise PermissionDenied("当前账号无权读取此工单聊天。")
             rows = list(ChatMessage.objects.filter(ticket=ticket, pk__gt=after)
                         .select_related("sender").order_by("pk")[:101])
+            peer = ticket.current_assignee if actor.pk == ticket.reporter_id else ticket.reporter
             return {"messages": [serialize(m) for m in rows[:100]],
+                    "peer": {"id": peer.pk, "name": peer.real_name or peer.username,
+                             "role": "维修员" if actor.pk == ticket.reporter_id else "报修人"} if peer else None,
                     "has_more": len(rows) > 100, "can_send": writable(ticket),
                     "notice": "" if writable(ticket) else "当前工单只可查看历史，不能发送。"}
     return _run_ticket_operation(operation)

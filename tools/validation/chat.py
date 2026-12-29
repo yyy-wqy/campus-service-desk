@@ -81,7 +81,8 @@ def main():
     for index, (name, role) in enumerate((("student", "student"), ("worker", "maintenance"),
                                          ("worker-new", "maintenance"), ("admin", "admin"))):
         user = User.objects.create_user(username=f"chat-{name}", password=password, role=role,
-                                        approval_status="approved", phone=f"1390000000{index}", real_name=f"聊天验收{name}")
+                                        approval_status="approved", phone=f"1390000000{index}",
+                                        real_name={"student": "林同学", "worker": "张师傅", "worker-new": "陈师傅", "admin": "管理员"}[name])
         users[name] = user
         if role == "maintenance":
             MaintenanceApplication.objects.create(worker=user, status="approved")
@@ -90,7 +91,7 @@ def main():
     department.members.add(users["worker"], users["worker-new"])
     category = FaultCategory.objects.create(name="聊天验收灯具", suggested_department=department)
     ticket = create_ticket(reporter=users["student"], building=building, fault_category=category,
-                           title="聊天验收", description="灯具损坏", location_kind="room", room_number="A101")
+                           title="教学楼 A101 教室灯具闪烁", description="灯具损坏", location_kind="room", room_number="A101")
     ticket = accept_and_assign_ticket(ticket=ticket, actor=users["admin"], worker=users["worker"])
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
@@ -137,9 +138,23 @@ def main():
                 page.locator('form.login-form button[type="submit"]').click()
                 page.wait_for_url(base + "/")
                 page.goto(f"{base}/tickets/{ticket.pk}/")
+                expect(page.locator("#chat-dialog")).not_to_be_visible()
+                page.locator("#chat-open").click()
+                expect(page.locator("#chat-dialog")).to_be_visible()
                 expect(page.locator("#chat-content")).to_be_enabled()
             login(student, "student")
             login(worker, "worker")
+            expect(student.locator("#chat-peer-name")).to_have_text("张师傅")
+            expect(worker.locator("#chat-peer-name")).to_have_text("林同学")
+            expect(student.locator("#chat-empty")).to_be_visible()
+            student.locator("#chat-content").fill("关闭窗口后保留的草稿")
+            student.keyboard.press("Escape")
+            expect(student.locator("#chat-dialog")).not_to_be_visible()
+            expect(student.locator("#chat-open")).to_be_focused()
+            student.locator("#chat-open").click()
+            expect(student.locator("#chat-content")).to_have_value("关闭窗口后保留的草稿")
+            student.locator("#chat-content").fill("")
+            result["checks"].append("dialog opens from ticket; correct counterpart on both sides; Escape restores focus and keeps draft")
             assert student.evaluate("!window.isSecureContext && typeof crypto.randomUUID === 'undefined'")
             student.evaluate("() => { window.originalChatId = window.createChatMessageId; window.createChatMessageId = () => { throw new Error('随机数测试失败'); }; }")
             student.locator("#chat-content").fill("消息标识失败保留草稿")
@@ -152,18 +167,52 @@ def main():
             # Delay between samples shifts send times across polling phases.
             for index in range(40):
                 sender, receiver = (student, worker) if index % 2 == 0 else (worker, student)
-                content = f"端到端样本-{index:02d}"
+                examples = {
+                    34: "师傅您好，A101 教室靠窗的灯一直在闪，已经关掉了。",
+                    35: "你好，已收到。先保持关闭，我下午 3 点左右过来检查。",
+                    36: "好的，下午教室没有课，直接过来就可以。",
+                    37: "麻烦确认一下，是第一排还是第二排的灯？",
+                    38: "第二排，靠窗的那盏。谢谢师傅！",
+                    39: "明白，我会带上备用灯管，到门口后在这里联系你。",
+                }
+                content = examples.get(index, f"端到端样本-{index:02d}")
+                if index == 1:
+                    student.locator("#chat-close").click()
                 sender.locator("#chat-content").fill(content)
+                if index == 0:
+                    sender.locator("#chat-content").dispatch_event("keydown", {"key": "Enter", "isComposing": True, "keyCode": 229})
+                    assert db_call(lambda: ChatMessage.objects.count()) == 0
                 start = time.perf_counter()
                 with sender.expect_response(lambda r: r.request.method == "POST" and "/messages/" in r.url) as sent:
-                    sender.locator("#chat-send").click()
+                    if index == 0:
+                        sender.locator("#chat-content").press("Enter")
+                    else:
+                        sender.locator("#chat-send").click()
                 assert sent.value.status == 201
+                if index == 1:
+                    expect(student.locator("#chat-unread")).to_be_visible(timeout=5000)
+                    student.locator("#chat-open").click()
+                    expect(student.locator("#chat-unread")).not_to_be_visible()
                 expect(receiver.locator("#chat-messages").get_by_text(content, exact=True)).to_be_visible(timeout=5000)
+                expect(sender.locator(".chat-message-own .chat-bubble", has_text=content)).to_be_visible()
+                expect(receiver.locator(".chat-message:not(.chat-message-own) .chat-bubble", has_text=content)).to_be_visible()
                 result["samples_ms"].append(round((time.perf_counter() - start) * 1000, 2))
                 time.sleep(0.037)
             result["p95_ms"] = sorted(result["samples_ms"])[math.ceil(0.95 * len(result["samples_ms"])) - 1]
             assert result["p95_ms"] <= 3000, result
             result["checks"].append("40 bidirectional UI submissions; receiver DOM visible; P95 <= 3000ms")
+            result["checks"].append("own and peer bubbles are distinct; IME Enter does not submit; Enter sends; closed dialog shows new-message badge")
+            student.locator("#chat-dialog").screenshot(path=str(root / "chat-desktop.png"))
+            for width in (320, 375, 390, 768):
+                student.set_viewport_size({"width": width, "height": 844})
+                assert student.locator("#chat-dialog").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                expect(student.locator("#chat-send")).to_be_in_viewport()
+                expect(student.locator("#chat-close")).to_be_in_viewport()
+            student.set_viewport_size({"width": 390, "height": 844})
+            student.locator("#chat-messages").evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            student.screenshot(path=str(root / "chat-mobile.png"))
+            student.set_viewport_size({"width": 1366, "height": 1000})
+            result["checks"].append("320, 375, 390 and 768px dialog fits viewport with send and close controls visible")
             # Simulate a committed POST whose response is lost, then retry via UI.
             def lose_response(route):
                 if route.request.method == "POST":
@@ -190,6 +239,7 @@ def main():
             expect(worker.locator("#chat-messages").get_by_text(xss, exact=True)).to_be_visible()
             assert worker.evaluate("window.chatXss === undefined")
             worker.reload()
+            worker.locator("#chat-open").click()
             expect(worker.locator("#chat-messages li")).to_have_count(42)
             student.screenshot(path=str(root / "chat.png"), full_page=True)
             result["checks"].append("XSS rendered as text; refresh restores full history")
@@ -200,6 +250,7 @@ def main():
             expect(worker.locator("#chat-content")).to_be_disabled()
             login(new_worker, "worker-new")
             expect(new_worker.locator("#chat-messages li")).to_have_count(42)
+            expect(student.locator("#chat-peer-name")).to_have_text("陈师傅")
             result["checks"].append("existing old worker session revoked and cleared; new worker sees history")
             application = db_call(lambda: submit_cancellation(ticket=ticket, actor=users["student"]))
             expect(student.locator("#chat-content")).to_be_disabled()
