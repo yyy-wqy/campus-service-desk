@@ -94,12 +94,29 @@ class ChatTests(TicketFixtureMixin, TestCase):
     def test_transfer_removes_old_worker_and_exposes_history_to_new_worker(self):
         ticket = self.assigned()
         self.send(ticket)
+        self.assertEqual(read_messages(ticket_id=ticket.pk, actor=self.student)["peer"], {
+            "id": self.maintenance.pk, "name": self.maintenance.username, "role": "维修员",
+        })
+        self.assertEqual(read_messages(ticket_id=ticket.pk, actor=self.maintenance)["peer"], {
+            "id": self.student.pk, "name": self.student.real_name, "role": "报修人",
+        })
         transfer_ticket(ticket_id=ticket.pk, actor=self.admin, worker=self.other_maintenance,
                         reason="换班", version=ticket.repair_version)
         with self.assertRaises(PermissionDenied): read_messages(ticket_id=ticket.pk, actor=self.maintenance)
         with self.assertRaises(PermissionDenied): self.send(ticket, actor=self.maintenance)
         self.assertEqual(len(read_messages(ticket_id=ticket.pk, actor=self.other_maintenance)["messages"]), 1)
+        self.assertEqual(read_messages(ticket_id=ticket.pk, actor=self.student)["peer"]["id"], self.other_maintenance.pk)
         self.send(ticket, actor=self.other_maintenance)
+
+    def test_reporter_keeps_history_without_stale_peer_after_worker_removed(self):
+        ticket = self.assigned()
+        self.send(ticket)
+        transfer_ticket(ticket_id=ticket.pk, actor=self.admin, worker=None,
+                        reason="等待重新分派", version=ticket.repair_version)
+        history = read_messages(ticket_id=ticket.pk, actor=self.student)
+        self.assertIsNone(history["peer"])
+        self.assertFalse(history["can_send"])
+        self.assertEqual(len(history["messages"]), 1)
 
     def test_terminal_read_only_and_cancellation_freeze(self):
         ticket = self.assigned()
@@ -155,6 +172,7 @@ class ChatTests(TicketFixtureMixin, TestCase):
         csrf.force_login(self.student)
         self.assertEqual(csrf.post(url, payload).status_code, 403)
         self.assertContains(self.client.get(reverse("tickets:detail", args=[ticket.pk])), 'id="ticket-chat"')
+        self.assertContains(self.client.get(reverse("tickets:detail", args=[ticket.pk])), 'id="chat-dialog"')
         for actor in (self.admin, self.teacher):
             self.client.force_login(actor)
             self.assertEqual(self.client.get(url).status_code, 403)

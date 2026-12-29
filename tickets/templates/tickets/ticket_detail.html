@@ -2,6 +2,7 @@
 {% load static %}
 
 {% block title %}{{ ticket.number }}｜校园智办{% endblock %}
+{% block extra_css %}{% if can_read_chat %}<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=chat-dialog-1">{% endif %}{% endblock %}
 
 {% block content %}
   <section class="page-heading page-heading-row">
@@ -41,6 +42,7 @@
       </dl>
     </aside>
   </div>
+  {% include "chat/_panel.html" %}
   {% if user.role == 'admin' %}
     <section class="surface-card admin-ticket-actions">
       <h2>管理员操作</h2>
@@ -133,7 +135,6 @@
   {% endif %}
 
   {% include "tickets/_transfer.html" %}
-  {% include "chat/_panel.html" %}
   {% include "tickets/_rating.html" %}
   {% include "tickets/_photos.html" %}
   {% include "tickets/_repair_workflow.html" %}
