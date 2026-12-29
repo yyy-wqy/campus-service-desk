@@ -17,10 +17,7 @@ from .student_registration import (
     request_student_code,
 )
 
-GENERIC_CODE_MESSAGE = (
-    "如学号、姓名与有效名单匹配，验证码将发送至预留邮箱或您填写的邮箱。"
-    "验证码 5 分钟内有效；如未收到，请稍后重试或联系管理员人工复核。"
-)
+GENERIC_CODE_MESSAGE = "请核对学号和姓名是否与学院学生名单一致。"
 
 
 def _welcome_registered_user(request, user):
@@ -42,6 +39,7 @@ def register(request):
     if request.method == "POST" and request.POST.get("action") == "send_code":
         wants_json = request.get_preferred_type(["text/html", "application/json"]) == "application/json"
         code_form = StudentCodeRequestForm(request.POST)
+        code_message = ""
         if code_form.is_valid():
             request_student_code(
                 student_number=code_form.cleaned_data["username"],
@@ -50,7 +48,7 @@ def register(request):
             )
             if wants_json:
                 return JsonResponse({"message": GENERIC_CODE_MESSAGE})
-            messages.info(request, GENERIC_CODE_MESSAGE)
+            code_message = GENERIC_CODE_MESSAGE
         else:
             errors = [
                 f"{code_form[field].label}：{error}"
@@ -66,7 +64,7 @@ def register(request):
             key: request.POST.get(key, "")
             for key in ("role", "username", "real_name", "phone", "email")
         })
-        return render(request, "registration/register.html", {"form": form})
+        return render(request, "registration/register.html", {"form": form, "code_message": code_message})
     form = RegistrationForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         if form.cleaned_data.get("role") == User.Role.STUDENT:

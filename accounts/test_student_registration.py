@@ -16,7 +16,7 @@ from .test_registration_support import (
 
 
 PASSWORD = "Campus!Repair-2026"
-GENERIC_CODE_MESSAGE = "如学号、姓名与有效名单匹配"
+GENERIC_CODE_MESSAGE = "请核对学号和姓名是否与学院学生名单一致。"
 
 
 @override_settings(
@@ -30,7 +30,7 @@ class StudentRegistrationTests(TestCase):
         payload = {"action": "send_code", "username": "000000000121", "real_name": "模拟甲"}
         result = self.client.post(url, payload, HTTP_ACCEPT="application/json")
         self.assertEqual(result.status_code, 200)
-        self.assertIn(GENERIC_CODE_MESSAGE, result.json()["message"])
+        self.assertEqual(GENERIC_CODE_MESSAGE, result.json()["message"])
         self.assertNotIn("test121@example.invalid", str(result.json()))
         for name in ("模拟甲", "不匹配"):
             repeated = self.client.post(url, {**payload, "real_name": name}, HTTP_ACCEPT="application/json")

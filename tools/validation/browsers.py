@@ -75,7 +75,7 @@ def validate(root, base, executables, categories):
                         for key in ("username", "real_name", "phone", "password1", "password2"):
                             page.locator(f'[name="{key}"]').fill(fields[key])
                         page.locator('button[value="send_code"]').click()
-                        page.locator("[data-code-status]").filter(has_text="如学号、姓名").wait_for()
+                        page.locator("[data-code-status]").filter(has_text="请核对学号和姓名").wait_for()
                         check("passwords preserved after code request", all(
                             page.locator(f'[name="{key}"]').input_value() == password
                             for key in ("password1", "password2")
