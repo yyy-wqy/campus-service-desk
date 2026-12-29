@@ -16,6 +16,7 @@ function page(initialRole = "student") {
       name, id: `id_${name}`, value, dataset: {}, attributes,
       nativeValid: true, validationMessage: "",
       setAttribute(name, value) { attributes[name] = String(value); },
+      getAttribute(name) { return attributes[name] ?? null; },
       removeAttribute(name) { delete attributes[name]; },
       setCustomValidity(message) { this.validationMessage = message; },
       get validity() { return { valid: this.nativeValid && !this.validationMessage }; },
@@ -29,6 +30,11 @@ function page(initialRole = "student") {
   const department = input("department");
   const username = input("username", "000000000001");
   const phone = input("phone", "00000000001");
+  const realName = input("real_name");
+  const nameHelp = { id: "id_real_name_helptext" };
+  const email = input("email");
+  const emailLabel = {};
+  const emailHelp = { id: "id_email_helptext" };
   username.dataset = { accountMaxlength: "150", accountHelp: "原有账号规则" };
   const label = { textContent: "" };
   const help = { textContent: "" };
@@ -47,6 +53,9 @@ function page(initialRole = "student") {
     '[name="role"]': role,
     '[name="department"]': department,
     '[name="username"]': username,
+    '[name="real_name"]': realName,
+    '[name="email"]': email,
+    'label[for="id_email"]': emailLabel,
     '[name="phone"]': phone,
     'label[for="id_username"]': label,
     '[data-validation-error="username"]': usernameError,
@@ -59,11 +68,32 @@ function page(initialRole = "student") {
   vm.runInNewContext(script, {
     document: {
       querySelector: () => form,
-      getElementById: () => help,
+      getElementById: id => ({ id_username_helptext: help, id_real_name_helptext: nameHelp, id_email_helptext: emailHelp })[id],
     },
   });
-  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, verificationCode, studentHidden };
+  return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, verificationCode, studentHidden,
+    realName, nameHelp, emailLabel, emailHelp };
 }
+
+test("teacher uses staff number and only students see roster instructions", () => {
+  const s = page("teacher");
+  s.realName.setAttribute("aria-describedby", "id_real_name_error");
+  for (const role of ["student", "teacher", "maintenance", "teacher", "student"]) {
+    s.role.value = role;
+    s.role.emit("change");
+    if (role === "teacher") {
+      assert.equal(s.label.textContent, "工号");
+      assert.equal(s.username.placeholder, "请输入工号");
+    }
+    const student = role === "student";
+    assert.equal(s.nameHelp.hidden, !student);
+    assert.equal(s.nameHelp.textContent.includes("名单"), student);
+    assert.equal(s.emailHelp.textContent.includes("名单"), student);
+    assert.equal(s.emailLabel.textContent, student ? "邮箱" : "找回邮箱（选填）");
+    assert.equal(s.realName.getAttribute("aria-describedby"),
+      student ? "id_real_name_error id_real_name_helptext" : "id_real_name_error");
+  }
+});
 
 test("hidden verification cannot block teacher or worker registration", () => {
   const state = page();

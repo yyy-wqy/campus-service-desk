@@ -53,7 +53,7 @@ class RegistrationForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("role", "username", "real_name", "department", "organization_number", "phone", "email")
-        labels = {"username": "学号 / 工号 / 账号"}
+        labels = {"username": "工号"}
 
     def clean_phone(self):
         return validate_contact("phone", self.cleaned_data["phone"])
@@ -72,7 +72,7 @@ class RegistrationForm(UserCreationForm):
         account_attrs = {
             "data-account-maxlength": account_field.max_length,
             "data-account-help": str(account_field.help_text),
-            "placeholder": "请输入工号或账号",
+            "placeholder": "请输入工号",
         }
         role = (
             self.data.get(self.add_prefix("role")) if self.is_bound
@@ -100,7 +100,6 @@ class RegistrationForm(UserCreationForm):
             account_field.widget.attrs.update(account_attrs)
         if role == User.Role.TEACHER:
             self.fields["department"].required = True
-            self.fields["username"].label = "工号"
         if role == User.Role.STUDENT:
             self.fields["verification_code"].required = True
             self.fields["email"] = forms.CharField(
