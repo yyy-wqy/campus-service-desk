@@ -72,9 +72,14 @@ def validate(root, base, executables, categories):
                         })
                         upload.locator("button").click()
                         check("one roster row imported", "新增 1" in admin.inner_text("body"))
-                        for key in ("username", "real_name"):
+                        for key in ("username", "real_name", "phone", "password1", "password2"):
                             page.locator(f'[name="{key}"]').fill(fields[key])
                         page.locator('button[value="send_code"]').click()
+                        page.locator("[data-code-status]").filter(has_text="如学号、姓名").wait_for()
+                        check("passwords preserved after code request", all(
+                            page.locator(f'[name="{key}"]').input_value() == password
+                            for key in ("password1", "password2")
+                        ))
                         check("scalar fields preserved", page.locator('[name="username"]').input_value() == username
                               and page.locator('[name="real_name"]').input_value() == fields["real_name"]
                               and page.locator('[name="email"]').input_value() == "")

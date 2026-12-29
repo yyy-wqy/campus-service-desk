@@ -20,6 +20,7 @@
           <div class="form-actions">
             <button class="button button-secondary button-small" type="submit" name="action" value="send_code" formnovalidate>发送邮箱验证码</button>
           </div>
+          <div class="field-help" data-code-status role="status" aria-atomic="true"></div>
         {% endif %}
         {% if field.help_text or field.name == 'real_name' %}
           <div class="field-help" id="{{ field.auto_id }}_helptext"{% if not field.help_text %} hidden{% endif %}>{{ field.help_text|safe }}</div>

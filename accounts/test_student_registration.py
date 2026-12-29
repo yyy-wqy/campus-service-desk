@@ -24,6 +24,29 @@ GENERIC_CODE_MESSAGE = "如学号、姓名与有效名单匹配"
     PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
 )
 class StudentRegistrationTests(TestCase):
+    def test_async_code_request_keeps_roster_and_delivery_status_private(self):
+        add_roster_entry("000000000121", "模拟甲", reserved_email="test121@example.invalid")
+        url = reverse("accounts:register")
+        payload = {"action": "send_code", "username": "000000000121", "real_name": "模拟甲"}
+        result = self.client.post(url, payload, HTTP_ACCEPT="application/json")
+        self.assertEqual(result.status_code, 200)
+        self.assertIn(GENERIC_CODE_MESSAGE, result.json()["message"])
+        self.assertNotIn("test121@example.invalid", str(result.json()))
+        for name in ("模拟甲", "不匹配"):
+            repeated = self.client.post(url, {**payload, "real_name": name}, HTTP_ACCEPT="application/json")
+            self.assertEqual(repeated.json(), result.json())
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertNotContains(self.client.get(url), GENERIC_CODE_MESSAGE)
+
+    def test_async_code_request_returns_input_errors_without_sending_mail(self):
+        result = self.client.post(reverse("accounts:register"), {
+            "action": "send_code", "username": "123", "real_name": "",
+        }, HTTP_ACCEPT="application/json")
+        self.assertEqual(result.status_code, 400)
+        self.assertIn("学号", result.json()["message"])
+        self.assertIn("姓名", result.json()["message"])
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_send_code_keeps_scalar_values_and_does_not_echo_secrets(self):
         add_roster_entry("000000000121", "模拟甲", reserved_email="test121@example.invalid")
         identity = {"role": "student", "username": "000000000121", "real_name": "模拟甲",

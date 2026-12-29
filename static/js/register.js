@@ -89,4 +89,46 @@
   }
   role.addEventListener("change", syncRole);
   syncRole();
+
+  const sendButton = form.querySelector('button[value="send_code"]');
+  const status = form.querySelector("[data-code-status]");
+  if (!sendButton || !status) return;
+
+  // Keep the registration form (including both passwords) in the current page.
+  sendButton.type = "button";
+  let revision = 0;
+  function clearStatus() {
+    revision++;
+    status.textContent = "";
+  }
+  role.addEventListener("change", clearStatus);
+  for (const input of [username, realName, email]) input.addEventListener("input", clearStatus);
+
+  sendButton.addEventListener("click", async () => {
+    if (sendButton.disabled || role.value !== "student") return;
+    const sentRevision = revision;
+    sendButton.disabled = true;
+    status.textContent = "正在申请验证码…";
+    try {
+      // The submit button named "action" shadows form.action in browsers.
+      const response = await fetch(form.getAttribute("action"), {
+        method: "POST",
+        headers: {Accept: "application/json"},
+        body: new URLSearchParams({
+          csrfmiddlewaretoken: form.querySelector('[name="csrfmiddlewaretoken"]').value,
+          action: "send_code",
+          username: username.value,
+          real_name: realName.value,
+          email: email.value,
+        }),
+      });
+      const data = await response.json();
+      if (sentRevision !== revision) return;
+      status.textContent = data.message || "申请失败，请稍后重试。";
+    } catch {
+      if (sentRevision === revision) status.textContent = "未能确认验证码发送结果，请稍后重试。";
+    } finally {
+      sendButton.disabled = false;
+    }
+  });
 })();

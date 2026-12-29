@@ -8,7 +8,7 @@ const script = fs.readFileSync(path.join(__dirname, "../../static/js/register.js
 
 // DOM doubles exercise attribute changes and event handlers without a browser
 // dependency. Native format rejection is also covered by Django request tests.
-function page(initialRole = "student") {
+function page(initialRole = "student", fetch) {
   function input(name, value = "") {
     const attributes = {};
     const listeners = {};
@@ -22,8 +22,8 @@ function page(initialRole = "student") {
       get validity() { return { valid: this.nativeValid && !this.validationMessage }; },
       set maxLength(value) { attributes.maxlength = String(value); },
       get maxLength() { return Number(attributes.maxlength); },
-      addEventListener(event, handler) { listeners[event] = handler; },
-      emit(event) { listeners[event](); },
+      addEventListener(event, handler) { (listeners[event] ??= []).push(handler); },
+      emit(event) { return Promise.all(listeners[event].map(handler => handler())); },
     };
   }
   const role = input("role", initialRole);
@@ -44,8 +44,13 @@ function page(initialRole = "student") {
   const maintenanceNote = { hidden: true };
   const verificationGroup = { hidden: initialRole !== "student" };
   const verificationCode = input("verification_code");
+  const sendButton = input("action", "send_code");
+  const status = { textContent: "" };
   const studentHidden = [department, input("organization_number")];
   const selectors = {
+    'button[value="send_code"]': sendButton,
+    "[data-code-status]": status,
+    '[name="csrfmiddlewaretoken"]': input("csrfmiddlewaretoken", "test-csrf"),
     "[data-username-group]": usernameGroup,
     "[data-maintenance-account-note]": maintenanceNote,
     "[data-verification-group]": verificationGroup,
@@ -62,18 +67,66 @@ function page(initialRole = "student") {
     '[data-validation-error="phone"]': phoneError,
   };
   const form = {
+    action: sendButton,
+    getAttribute: name => name === "action" ? "/accounts/register/" : null,
     querySelector: (selector) => selectors[selector],
     querySelectorAll: (selector) => selector === "[data-student-hidden]" ? studentHidden : [],
   };
   vm.runInNewContext(script, {
+    fetch, URLSearchParams,
     document: {
       querySelector: () => form,
       getElementById: id => ({ id_username_helptext: help, id_real_name_helptext: nameHelp, id_email_helptext: emailHelp })[id],
     },
   });
   return { role, department, username, phone, label, help, usernameError, phoneError, usernameGroup, maintenanceNote, verificationGroup, verificationCode, studentHidden,
-    realName, nameHelp, emailLabel, emailHelp };
+    realName, nameHelp, email, emailLabel, emailHelp, sendButton, status };
 }
+
+test("requesting a code sends only identity and CSRF fields without submitting registration", async () => {
+  let sent;
+  const s = page("student", async (url, options) => {
+    sent = { url, ...options };
+    return { json: async () => ({ message: "请查收验证码" }) };
+  });
+  s.realName.value = "模拟甲";
+  s.email.value = "test+1@example.invalid";
+  assert.equal(s.sendButton.type, "button");
+  await s.sendButton.emit("click");
+  assert.equal(sent.url, "/accounts/register/");
+  assert.equal(sent.method, "POST");
+  assert.equal(sent.headers.Accept, "application/json");
+  assert.deepEqual(Object.fromEntries(sent.body), {
+    action: "send_code", csrfmiddlewaretoken: "test-csrf", username: "000000000001",
+    real_name: "模拟甲", email: "test+1@example.invalid",
+  });
+  assert.equal(s.status.textContent, "请查收验证码");
+  assert.equal(s.sendButton.disabled, false);
+});
+
+test("pending code requests suppress duplicate clicks and ignore stale feedback", async () => {
+  let resolve, calls = 0;
+  const s = page("student", () => {
+    calls++;
+    return new Promise(done => { resolve = done; });
+  });
+  const pending = s.sendButton.emit("click");
+  assert.equal(s.sendButton.disabled, true);
+  await s.sendButton.emit("click");
+  assert.equal(calls, 1);
+  s.email.emit("input");
+  resolve({ json: async () => ({ message: "旧提示" }) });
+  await pending;
+  assert.equal(s.status.textContent, "");
+  assert.equal(s.sendButton.disabled, false);
+});
+
+test("network errors keep the code request available for retry", async () => {
+  const s = page("student", async () => { throw new Error("offline"); });
+  await s.sendButton.emit("click");
+  assert.match(s.status.textContent, /重试/);
+  assert.equal(s.sendButton.disabled, false);
+});
 
 test("teacher uses staff number and only students see roster instructions", () => {
   const s = page("teacher");
