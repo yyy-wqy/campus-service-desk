@@ -7,7 +7,7 @@
   <div>
     <p class="eyebrow">工单管理</p>
     <h1>自动派单</h1>
-    <p>按类别开启后，定时任务才会派单。也可立即处理该类别前 20 单。紧急工单优先，同级按提交时间排队。</p>
+    <p>开启后，学生提交报修时系统会按建议部门自动受理并派单，匹配失败时转人工。已入队的工单仍由定时任务处理，也可立即处理该类别前 20 单，紧急工单优先。</p>
   </div>
   <a class="button button-secondary" href="{% url 'tickets:manage' %}?awaiting_assignment=1">待分派工单</a>
 </section>

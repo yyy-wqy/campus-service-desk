@@ -132,6 +132,43 @@ def _attempt(ticket, category, switch, version, initiated_by):
                    switch=switch, snapshot=snapshot, rule=snapshot.rule)
 
 
+def dispatch_new_submission(ticket):
+    """Run inside creation, with a savepoint so a routing failure preserves the report."""
+    from .services import accept_and_assign_ticket
+
+    try:
+        with transaction.atomic():
+            category = FaultCategory.objects.select_for_update().get(pk=ticket.fault_category_id)
+            switch = DispatchSwitch.objects.filter(category=category).last()
+            if not switch or not switch.enabled:
+                return ticket
+            department = category.suggested_department
+            if not department or not department.is_active:
+                _record(ticket, ticket.repair_version, switch.actor, Outcome.MANUAL,
+                        "未配置可用的建议部门，请人工受理。", switch=switch)
+                return ticket
+            try:
+                with transaction.atomic():
+                    queued = accept_and_assign_ticket(
+                        ticket=ticket, actor=switch.actor, worker=None, department=department,
+                        automatic=True,
+                    )
+                    _attempt(queued, category, switch, queued.repair_version, None)
+                    return queued
+            except PermissionDenied:
+                reason = "开启自动派单的管理员权限已变更，请人工受理并重新授权。"
+            except Exception:
+                logger.exception("Automatic acceptance failed for ticket %s", ticket.pk)
+                reason = "自动受理或派单异常，请人工受理。"
+            _record(ticket, ticket.repair_version, switch.actor, Outcome.MANUAL, reason, switch=switch)
+            return ticket
+    except Exception:
+        # Even a failed dispatch audit must not discard the student's submission.
+        logger.exception("Could not process submission routing for ticket %s", ticket.pk)
+        ticket.refresh_from_db()
+        return ticket
+
+
 def dispatch_one(*, ticket_id, version, switch_id, initiated_by=None):
     @transaction.atomic
     def operation():

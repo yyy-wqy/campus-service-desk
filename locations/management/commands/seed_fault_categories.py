@@ -1,24 +1,15 @@
+from django.apps import apps
 from django.core.management.base import BaseCommand
-from django.db import transaction
+from django.db import DEFAULT_DB_ALIAS, transaction
 
-from locations.models import FaultCategory
+from tickets.migrations._dispatch_defaults_v1 import seed_defaults
 
 
 class Command(BaseCommand):
-    help = "仅在故障类别表为空时初始化校园报修类别。"
+    help = "空表初始化报修类别，并为已有标准类别补齐维修部门和派单规则。"
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if FaultCategory.objects.exists():
-            self.stdout.write("已有故障类别，保留现有配置。")
-            return
-        categories = [
-            FaultCategory(name=name) for name in (
-                "水管与排水", "供电与插座", "照明灯具", "门窗与锁具",
-                "桌椅与家具", "空调与风扇", "墙面与地面", "网络与通信",
-                "公共设施", "其他故障",
-            )
-        ]
-        categories.append(FaultCategory(name="教学多媒体设备", is_teacher_only=True))
-        FaultCategory.objects.bulk_create(categories)
-        self.stdout.write(f"已新增 {len(categories)} 个故障类别。")
+        added, departments, linked, rules = seed_defaults(apps, DEFAULT_DB_ALIAS)
+        self.stdout.write(f"新增故障类别 {added} 个，新增维修部门 {departments} 个，"
+                          f"补齐建议部门 {linked} 项，新增规则 {rules} 条。")

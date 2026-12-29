@@ -56,7 +56,10 @@ def ticket_create(request):
         except ValidationError as exc:
             form.add_service_error(exc)
         else:
-            messages.success(request, f"报修提交成功，工单编号：{ticket.number}")
+            message = f"报修提交成功，工单编号：{ticket.number}"
+            if request.user.role == "student":
+                message += "。已自动分派维修人员。" if ticket.current_assignee_id else "。已转人工处理。"
+            messages.success(request, message)
             return redirect("tickets:detail", pk=ticket.pk)
     return render(request, "tickets/ticket_form.html", {"form": form, "ai_enabled": ai_configured()})
 
