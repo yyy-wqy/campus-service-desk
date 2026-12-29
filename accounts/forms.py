@@ -34,7 +34,6 @@ class RegistrationForm(UserCreationForm):
             "inputmode": "numeric", "autocomplete": "one-time-code",
             "maxlength": "6", "placeholder": "6 位邮箱验证码",
         }),
-        help_text="学生须先核对学院有效名单并获取邮箱验证码；验证码 5 分钟内有效。",
     )
     phone = forms.RegexField(
         label="手机号", regex=r"\A[0-9]{11}\Z",
