@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
@@ -39,12 +40,7 @@ def register(request):
     if request.user.is_authenticated:
         return redirect("core:home")
     if request.method == "POST" and request.POST.get("action") == "send_code":
-        # ModelForm merges initial into a dict. Passing QueryDict directly turns
-        # every scalar into a list, including an empty email rendered as [''].
-        form = RegistrationForm(initial={
-            key: request.POST.get(key, "")
-            for key in ("role", "username", "real_name", "phone", "email")
-        })
+        wants_json = request.get_preferred_type(["text/html", "application/json"]) == "application/json"
         code_form = StudentCodeRequestForm(request.POST)
         if code_form.is_valid():
             request_student_code(
@@ -52,12 +48,24 @@ def register(request):
                 name=code_form.cleaned_data["real_name"],
                 email=code_form.cleaned_data.get("email") or "",
             )
+            if wants_json:
+                return JsonResponse({"message": GENERIC_CODE_MESSAGE})
             messages.info(request, GENERIC_CODE_MESSAGE)
         else:
-            labels = {"username": "学号", "real_name": "姓名", "email": "邮箱"}
-            for field, errors in code_form.errors.items():
-                for error in errors:
-                    messages.error(request, f"{labels.get(field, field)}：{error}")
+            errors = [
+                f"{code_form[field].label}：{error}"
+                for field, field_errors in code_form.errors.items()
+                for error in field_errors
+            ]
+            if wants_json:
+                return JsonResponse({"message": " ".join(errors)}, status=400)
+            for error in errors:
+                messages.error(request, error)
+        # Non-JavaScript submissions may only repopulate non-sensitive fields.
+        form = RegistrationForm(initial={
+            key: request.POST.get(key, "")
+            for key in ("role", "username", "real_name", "phone", "email")
+        })
         return render(request, "registration/register.html", {"form": form})
     form = RegistrationForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
