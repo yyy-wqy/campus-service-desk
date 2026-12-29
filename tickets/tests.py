@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission
@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import close_old_connections
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import MaintenanceApplication
 from locations.models import (
@@ -410,8 +411,28 @@ class TicketViewTests(TicketFixtureMixin, TestCase):
             "room_number": "A301",
             "public_area": "",
             "public_area_other": "",
-            "preferred_visit_time": "下午",
+            "preferred_visit_time": "",
         }
+
+    def test_visit_date_and_slot_saved_and_shown_together(self):
+        self.client.force_login(self.student)
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        data = dict(self.valid_form_data(), visit_date=tomorrow, preferred_visit_time="14:30")
+        response = self.client.post(reverse("tickets:create"), data, follow=True)
+        self.assertEqual(Ticket.objects.get().preferred_visit_time, f"{tomorrow} 14:30")
+        self.assertContains(response, f"{tomorrow} 14:30")
+
+    def test_incomplete_invalid_or_past_visit_is_rejected(self):
+        self.client.force_login(self.student)
+        today = timezone.localdate()
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        for day, slot in [("", "12:00"), (tomorrow, ""), (tomorrow, "12:18"),
+                          (today.isoformat(), "00:00"), ((today - timedelta(days=1)).isoformat(), "20:00")]:
+            with self.subTest(day=day, slot=slot):
+                data = dict(self.valid_form_data(), visit_date=day, preferred_visit_time=slot)
+                response = self.client.post(reverse("tickets:create"), data)
+                self.assertTrue(response.context["form"].errors)
+                self.assertFalse(Ticket.objects.exists())
 
     def test_create_view_ignores_tampered_server_owned_fields(self):
         self.client.force_login(self.student)

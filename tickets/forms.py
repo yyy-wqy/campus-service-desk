@@ -1,6 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.forms.models import ModelChoiceIterator
+from django.utils import timezone
 
 from locations.models import Building, FaultCategory, PublicAreaOption
 from locations.scope import (
@@ -90,21 +91,32 @@ class TicketCreateForm(forms.Form):
         required=False,
         help_text="选择“其他”时，请填写方位或附近的设施。",
     )
-    preferred_visit_time = forms.CharField(
-        label="方便上门时间",
-        max_length=120,
+    visit_date = forms.DateField(
+        label="上门日期",
         required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    preferred_visit_time = forms.ChoiceField(
+        label="上门时间",
+        choices=[("", "请选择时间（选填）")] + [
+            (f"{hour:02d}:{minute:02d}", f"{hour:02d}:{minute:02d}")
+            for hour in range(24) for minute in (0, 30)
+        ],
+        required=False,
+        help_text="日期和时间可同时留空。实际安排以维修人员确认为准。",
     )
 
     def __init__(self, *args, reporter, **kwargs):
         super().__init__(*args, **kwargs)
         self.reporter = reporter
+        self.fields["visit_date"].widget.attrs["min"] = timezone.localdate().isoformat()
         self.fields["building"].queryset = reportable_buildings(reporter).order_by(
             "name"
         )
-        self.fields["fault_category"].queryset = reportable_categories(
-            reporter
-        ).order_by("name")
+        category = self.fields["fault_category"]
+        category.queryset = reportable_categories(reporter).order_by("name")
+        if not category.queryset.exists():
+            category.empty_label = "暂无可选类别，请联系管理员"
         self.fields["public_area"].queryset = active_public_areas()
         self._set_location_labels(None)
 
@@ -119,6 +131,20 @@ class TicketCreateForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
+        if "visit_date" in cleaned and "preferred_visit_time" in cleaned:
+            day, slot = cleaned["visit_date"], cleaned["preferred_visit_time"]
+            now = timezone.localtime()
+            if day and day < now.date():
+                self.add_error("visit_date", "请选择今天或以后的日期。")
+            elif day and not slot:
+                self.add_error("preferred_visit_time", "请选择上门时间。")
+            elif slot and not day:
+                self.add_error("visit_date", "请选择上门日期。")
+            elif day and slot:
+                if day == now.date() and slot <= now.strftime("%H:%M"):
+                    self.add_error("preferred_visit_time", "请选择晚于当前时间的时刻。")
+                else:
+                    cleaned["preferred_visit_time"] = f"{day.isoformat()} {slot}"
         building = cleaned.get("building")
         if building:
             self._set_location_labels(building.building_type)
