@@ -110,7 +110,7 @@ def _attempt(ticket, category, switch, version, initiated_by):
                 return manual("未配置资质推荐规则，请人工核查。")
             snapshot = record_recommendation(ticket, ticket.department, actor)
         if not snapshot.candidates:
-            return manual("无合格候选人，请核查推荐记录。")
+            return manual("未能自动分派：" + snapshot.explanation)
         first = snapshot.candidates[0]
         reason = f"按规则 #{snapshot.rule_id} 选择排名第一的 {first['name']}（编号 {first['id']}，在手 {first['load']} 单）。"
         with transaction.atomic():

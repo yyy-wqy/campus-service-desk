@@ -1,0 +1,16 @@
+{% if user.role == 'admin' %}
+  {% if can_reschedule_visit or show_reschedule_form %}
+    <section class="surface-card visit-reschedule">
+      <h2>改约上门时段</h2>
+      <p>改约只调整当前预约时段，报修人原填写的方便上门时间会保留在记录中。若本单因原时段已约满转人工待分派，改约后会解除该暂停并恢复自动排队。</p>
+      {% if reschedule_conflict %}
+        <p class="form-alert">工单已变化，请刷新页面后重新填写改约信息。</p>
+      {% endif %}
+      <form class="ticket-form" method="post" action="{% url 'tickets:reschedule_visit' ticket.pk %}">
+        {% csrf_token %}
+        {{ reschedule_form.as_p }}
+        <button class="button button-secondary" type="submit">确认改约</button>
+      </form>
+    </section>
+  {% endif %}
+{% endif %}

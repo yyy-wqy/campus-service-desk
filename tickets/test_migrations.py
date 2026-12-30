@@ -84,7 +84,9 @@ class DepartmentQueueMigrationTests(TicketFixtureMixin, TransactionTestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             historical.objects.filter(pk=existing.pk).update(current_assignee=None)
 
-        MigrationExecutor(connection).migrate([self.after])
+        # Run the remaining schema upgrades too: this test uses current
+        # models below, which include fields added after 0008.
+        MigrationExecutor(connection).migrate(latest)
         existing.refresh_from_db()
         self.assertEqual(existing.current_assignee_id, self.maintenance.pk)
         self.assertIsNone(existing.department_id)
@@ -98,6 +100,9 @@ class DepartmentQueueMigrationTests(TicketFixtureMixin, TransactionTestCase):
                 Ticket.objects.filter(pk=queued.pk).update(status=status)
         with self.assertRaisesRegex(RuntimeError, "清空待分派队列"):
             MigrationExecutor(connection).migrate([self.before])
+        # The rejected rollback stops at 0008. Restore the latest schema before
+        # using current models again for the cancellation checks.
+        MigrationExecutor(connection).migrate(latest)
         queued.refresh_from_db()
         self.assertTrue(queued.awaiting_assignment)
         application = submit_cancellation(ticket=queued, actor=self.student)

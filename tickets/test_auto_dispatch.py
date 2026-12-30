@@ -86,13 +86,14 @@ class SubmissionDispatchTests(RecommendationFixtureMixin, TestCase):
         self.assertEqual(ticket.dispatch_records.get().outcome, "manual")
         self.assertIsNone(ticket.current_assignee_id)
 
-    def test_disabled_category_and_teacher_stay_manual(self):
+    def test_teacher_assigns_and_disabled_category_stays_manual(self):
         teacher = self.create_valid_ticket(reporter=self.teacher)
-        self.assertEqual(teacher.status, Ticket.Status.PENDING_ACCEPTANCE)
+        self.assertEqual(teacher.status, Ticket.Status.PENDING_WORK)
+        self.assertIsNotNone(teacher.current_assignee_id)
         configure_dispatch(category_id=self.category.pk, actor=self.admin, enabled=False,
                            expected=self.switch.pk)
         self.assertEqual(self.create_valid_ticket().status, Ticket.Status.PENDING_ACCEPTANCE)
-        self.assertFalse(DispatchRecord.objects.exists())
+        self.assertEqual(DispatchRecord.objects.count(), 1)
 
     def test_revoked_authorization_prevents_automatic_acceptance(self):
         self.admin.is_active = False

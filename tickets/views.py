@@ -27,6 +27,8 @@ from .photo_services import can_upload_photos
 from .repair_ui import repair_context
 from .transfer_forms import TicketTransferForm
 from .transfer_services import assign_queued_ticket, can_transfer_ticket
+from .visit_forms import VisitRescheduleForm
+from .visit_services import visit_reschedulable
 from .services import (
     accept_and_assign_ticket,
     reject_ticket,
@@ -59,7 +61,7 @@ def ticket_create(request):
             form.add_service_error(exc)
         else:
             message = f"报修提交成功，工单编号：{ticket.number}"
-            if request.user.role == "student":
+            if request.user.role in ("student", "teacher"):
                 message += "。已自动分派维修人员。" if ticket.current_assignee_id else "。已转人工处理。"
             messages.success(request, message)
             return redirect("tickets:detail", pk=ticket.pk)
@@ -211,6 +213,8 @@ def ticket_detail_context(
                 "recommendation_history": ticket.recommendations.select_related("department").order_by("-pk"),
                 "can_transfer": can_transfer_ticket(user, ticket),
                 "transfer_form": TicketTransferForm(ticket=ticket, auto_id="transfer_%s"),
+                "can_reschedule_visit": visit_reschedulable(ticket),
+                "reschedule_form": VisitRescheduleForm(ticket=ticket, auto_id="reschedule_%s"),
                 "priority_form": TicketPriorityForm(
                     initial={"priority": ticket.priority}
                 ),
@@ -222,6 +226,35 @@ def ticket_detail_context(
     context.update(
         repair_context(user, ticket, bound_form=repair_form, action=repair_action)
     )
+    if not ticket.current_assignee_id and ticket.status in (Ticket.Status.PENDING_ACCEPTANCE, Ticket.Status.PENDING_WORK):
+        from .auto_dispatch import queue_state
+        from .models import DispatchSwitch
+        switch = DispatchSwitch.objects.filter(category_id=ticket.fault_category_id).last()
+        if ticket.cancellation_pending:
+            reason = "取消申请待审核，暂不分派维修人员。"
+        elif ticket.awaiting_assignment:
+            eligible, hold = queue_state(ticket)
+            if hold:
+                reason = hold.reason
+            elif not switch or not switch.enabled:
+                reason = "此故障类别尚未启用自动派单，等待管理员人工安排。"
+            elif eligible:
+                reason = "工单正在待分派队列中，尚未分配维修人员，等待系统派单或管理员处理。"
+            else:
+                reason = "工单已退出自动排队，等待管理员人工安排。"
+        else:
+            record = ticket.dispatch_records.order_by("-pk").first()
+            if (
+                record
+                and record.version == ticket.repair_version - 1
+                and record.outcome in ("manual", "takeover")
+            ):
+                reason = record.reason
+            elif not switch or not switch.enabled:
+                reason = "此故障类别尚未启用自动派单，等待管理员人工安排。"
+            else:
+                reason = "工单待受理，等待管理员受理后安排维修人员。"
+        context["assignment_wait_reason"] = reason
     from chat.services import participant, writable
     context["can_read_chat"] = participant(user, ticket) is not None
     context["can_send_chat"] = writable(ticket)

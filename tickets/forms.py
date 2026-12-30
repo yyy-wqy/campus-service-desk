@@ -98,11 +98,12 @@ class TicketDetailsForm(forms.Form):
     preferred_visit_time = forms.ChoiceField(
         label="上门时间",
         choices=[("", "请选择时间（选填）")] + [
-            (f"{hour:02d}:00", f"{hour:02d}:00") for hour in range(8, 22)
+            (f"{minute // 60:02d}:{minute % 60:02d}", f"{minute // 60:02d}:{minute % 60:02d}")
+            for minute in range(8 * 60, 21 * 60 + 1, 30)
         ],
         required=False,
-        help_text="可选时间为 08:00–21:00，每小时一档。日期和时间可同时留空。",
-        error_messages={"invalid_choice": "请选择 08:00 至 21:00 之间的整点。"},
+        help_text="可选时间为 08:00–21:00，每半小时一档，每位维修人员每档最多一单。日期和时间可同时留空，留空后需联系维修人员商定时间。",
+        error_messages={"invalid_choice": "请选择 08:00 至 21:00 之间的整点或半点。"},
     )
 
     def __init__(self, *args, reporter, **kwargs):

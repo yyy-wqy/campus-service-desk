@@ -1,7 +1,7 @@
 from django.urls import path
 from . import ai_views, dispatch_views, rating_views
 
-from . import edit_views, note_views, photo_views, repair_views, transfer_views, views
+from . import edit_views, note_views, photo_views, repair_views, transfer_views, views, visit_views
 
 app_name = "tickets"
 
@@ -14,6 +14,7 @@ urlpatterns = [
     path("<int:pk>/rating/hide/", rating_views.rating_action, {"action": "hide"}, name="rating_hide"),
     path("<int:pk>/rating/audit/", rating_views.rating_audit, name="rating_audit"),
     path("<int:pk>/transfer/", transfer_views.transfer, name="transfer"),
+    path("<int:pk>/reschedule/", visit_views.reschedule_visit, name="reschedule_visit"),
     path("<int:pk>/photos/", photo_views.upload, name="photo_upload"),
     path("photos/<int:photo_id>/", photo_views.read, name="photo_read"),
     path("<int:pk>/repair/<str:action>/", repair_views.repair_action, name="repair_action"),

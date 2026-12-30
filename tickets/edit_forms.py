@@ -36,7 +36,7 @@ class TicketEditForm(TicketDetailsForm):
                 "如需改约，请选择新的日期和时间。"
             )
             self.fields["preferred_visit_time"].help_text = (
-                "可选时间为 08:00–21:00，每小时一档。同时留空可保留原时间。"
+                "可选时间为 08:00–21:00，每半小时一档。同时留空可保留原时间。"
             )
         else:
             self.fields.pop("clear_visit_time")

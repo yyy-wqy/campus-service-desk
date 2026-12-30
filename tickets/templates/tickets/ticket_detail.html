@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}{{ ticket.number }}｜校园智办{% endblock %}
-{% block extra_css %}{% if can_read_chat %}<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=chat-dialog-1">{% endif %}{% endblock %}
+{% block extra_css %}{% if can_read_chat %}<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=chat-dialog-1">{% endif %}<link rel="stylesheet" href="{% static 'css/ticket-progress.css' %}?v=1">{% endblock %}
 
 {% block content %}
   <section class="page-heading page-heading-row">
@@ -22,6 +22,7 @@
     </div>
   </section>
 
+  {% include "tickets/_workflow_summary.html" %}
   <div class="detail-grid">
     <article class="surface-card detail-main">
       <h2>故障描述</h2>
@@ -31,7 +32,10 @@
         <div><dt>报修地点</dt><dd>{{ ticket.building_name_snapshot }}</dd></div>
         <div><dt>具体位置</dt><dd>{{ ticket.get_location_kind_display }} · {{ ticket.location_detail }}</dd></div>
         <div><dt>故障类别</dt><dd>{{ ticket.category_name_snapshot }}</dd></div>
-        <div><dt>上门时间</dt><dd>{{ ticket.preferred_visit_time|default:'未填写' }}</dd></div>
+        <div><dt>当前预约时段</dt><dd>{{ ticket.scheduled_visit_time|default:'未填写' }}</dd></div>
+        {% if ticket.preferred_visit_time != ticket.scheduled_visit_time %}
+          <div><dt>报修人原填写的方便上门时间</dt><dd>{{ ticket.preferred_visit_time|default:'未填写' }}</dd></div>
+        {% endif %}
       </dl>
     </article>
     <aside class="surface-card detail-side">
@@ -138,10 +142,11 @@
   {% endif %}
 
   {% include "tickets/_transfer.html" %}
+  {% include "tickets/_visit_reschedule.html" %}
   {% include "tickets/_rating.html" %}
   {% include "tickets/_photos.html" %}
   {% include "tickets/_repair_workflow.html" %}
-  {% include "tickets/_history.html" %}
+  {% include "tickets/_repair_records.html" %}
   {% include "tickets/_note_form.html" %}
   {% if cancellation_records %}
     <section class="surface-card cancellation-history">

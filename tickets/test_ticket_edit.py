@@ -60,21 +60,25 @@ class TicketEditTests(TicketFixtureMixin, TestCase):
         self.assertEqual(self.ticket.fault_category, self.teacher_category)
         self.assertEqual(self.ticket.location_detail, "走廊")
         self.assertEqual(self.ticket.preferred_visit_time, f"{day} 16:00")
+        self.assertEqual(self.ticket.scheduled_visit_time, f"{day} 16:00")
         history = self.ticket.history.get(event_type=TicketHistory.EventType.DETAILS_EDITED)
         self.assertEqual(history.actor, self.teacher)
         changes = {item["field"]: item for item in history.metadata["changes"]}
         self.assertEqual(changes["title"]["before"], "走廊灯具损坏")
         self.assertEqual(changes["title"]["after"], "更正后的标题")
+        self.assertNotIn("scheduled_visit_time", changes)
 
     def test_unchanged_submit_preserves_legacy_appointment_and_leaves_no_edit_history(self):
         self.assertRedirects(self.client.post(self.url, self.data()), self.detail)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.preferred_visit_time, "工作日 14:00 后")
+        self.assertEqual(self.ticket.scheduled_visit_time, "工作日 14:00 后")
         self.assertEqual(self.ticket.repair_version, 0)
         self.assertEqual(self.ticket.history.count(), 1)
         self.assertRedirects(self.client.post(self.url, self.data(clear_visit_time="on")), self.detail)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.preferred_visit_time, "")
+        self.assertEqual(self.ticket.scheduled_visit_time, "")
 
     def test_other_users_cannot_edit_by_url_or_see_an_edit_link(self):
         for user, status in ((self.student, 404), (self.admin, 403), (self.maintenance, 404)):

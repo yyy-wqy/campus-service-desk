@@ -417,18 +417,18 @@ class TicketViewTests(TicketFixtureMixin, TestCase):
     def test_visit_date_and_slot_saved_and_shown_together(self):
         self.client.force_login(self.student)
         tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
-        data = dict(self.valid_form_data(), visit_date=tomorrow, preferred_visit_time="14:00")
+        data = dict(self.valid_form_data(), visit_date=tomorrow, preferred_visit_time="14:30")
         response = self.client.post(reverse("tickets:create"), data, follow=True)
-        self.assertEqual(Ticket.objects.get().preferred_visit_time, f"{tomorrow} 14:00")
-        self.assertContains(response, f"{tomorrow} 14:00")
+        self.assertEqual(Ticket.objects.get().preferred_visit_time, f"{tomorrow} 14:30")
+        self.assertContains(response, f"{tomorrow} 14:30")
 
     def test_visit_time_boundaries(self):
         self.client.force_login(self.student)
         form = self.client.get(reverse("tickets:create")).context["form"]
         field = form.fields["preferred_visit_time"]
         slots = [value for value, label in field.choices if value]
-        self.assertEqual(slots, [f"{hour:02d}:00" for hour in range(8, 22)])
-        for slot in ("08:00", "20:00", "21:00"):
+        self.assertEqual(slots, [f"{minute // 60:02d}:{minute % 60:02d}" for minute in range(480, 1261, 30)])
+        for slot in ("08:00", "08:30", "20:30", "21:00"):
             self.assertEqual(field.clean(slot), slot)
 
     def test_incomplete_invalid_or_past_visit_is_rejected(self):
@@ -436,7 +436,7 @@ class TicketViewTests(TicketFixtureMixin, TestCase):
         today = timezone.localdate()
         tomorrow = (today + timedelta(days=1)).isoformat()
         for day, slot in [("", "12:00"), (tomorrow, ""), (tomorrow, "12:18"),
-                          (tomorrow, "07:00"), (tomorrow, "14:30"), (tomorrow, "22:00"),
+                          (tomorrow, "07:00"), (tomorrow, "14:15"), (tomorrow, "22:00"),
                           (today.isoformat(), "00:00"), ((today - timedelta(days=1)).isoformat(), "20:00")]:
             with self.subTest(day=day, slot=slot):
                 data = dict(self.valid_form_data(), visit_date=day, preferred_visit_time=slot)

@@ -329,7 +329,7 @@ class TicketQueryHistoryTests(TestCase):
         for description in descriptions:
             self.assertContains(response, description)
             positions.append(html.index(description))
-        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(positions, sorted(positions, reverse=True))
 
         for record in records:
             self.assertContains(response, record.actor.username)

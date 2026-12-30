@@ -49,7 +49,8 @@ class TicketQuerySet(models.QuerySet):
         return super().update(**kwargs)
 
     def _update_report_details(self, changes):
-        if not changes or set(changes) - set(self.model.REPORT_DETAIL_FIELDS):
+        allowed = set(self.model.REPORT_DETAIL_FIELDS) | {"scheduled_visit_time"}
+        if not changes or set(changes) - allowed:
             raise ValueError("只能修改报修详情字段。")
         return super().update(
             **changes, repair_version=F("repair_version") + 1, updated_at=timezone.now(),
@@ -167,6 +168,9 @@ class Ticket(models.Model):
     location_detail = models.CharField("房间或公共区域", max_length=120)
     preferred_visit_time = models.CharField(
         "方便上门时间", max_length=120, blank=True
+    )
+    scheduled_visit_time = models.CharField(
+        "当前预约时段", max_length=120, blank=True, default="", editable=False
     )
 
     contact_name_snapshot = models.CharField("联系人快照", max_length=50)
@@ -349,6 +353,7 @@ class TicketHistory(models.Model):
         DETAILS_EDITED = "details_edited", "更正报修信息"
         PROGRESS_ADDED = "progress_added", "维修进度"
         CANCELLATION_CHANGED = "cancellation_changed", "取消申请变更"
+        VISIT_RESCHEDULED = "visit_rescheduled", "改约"
 
     ticket = models.ForeignKey(
         Ticket, on_delete=models.PROTECT, related_name="history", verbose_name="工单"

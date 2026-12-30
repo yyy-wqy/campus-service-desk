@@ -1,0 +1,47 @@
+<section class="surface-card ticket-records" id="ticket-records">
+  <h2>处理记录</h2>
+  <p>历史明细按需展开，最新记录在前。</p>
+
+<details class="record-disclosure">
+  <summary>维修进度记录 · {{ repair_progress|length }}条</summary>
+  {% for progress in repair_progress reversed %}
+    <article>
+      <h3>第{{ progress.round_number }}轮进度</h3>
+      <p>维修人员：{{ progress.worker.real_name|default:progress.worker.username }}（{{ progress.worker.username }}）</p>
+      <time datetime="{{ progress.created_at|date:'c' }}">{{ progress.created_at|date:'Y-m-d H:i:s' }}</time>
+      <div class="description-text">{{ progress.content|linebreaksbr }}</div>
+    </article>
+  {% empty %}
+    <p>暂无维修进度记录。</p>
+  {% endfor %}
+</details>
+
+<details class="record-disclosure">
+  <summary>历轮维修结果与确认 · {{ repair_results|length }}轮</summary>
+  {% for result in repair_results %}
+    <article>
+      <h3>第{{ result.round_number }}轮维修结果</h3>
+      <p>提交人：{{ result.worker.real_name|default:result.worker.username }}（{{ result.worker.username }}）</p>
+      <time datetime="{{ result.created_at|date:'c' }}">{{ result.created_at|date:'Y-m-d H:i:s' }}</time>
+      <div class="description-text">{{ result.content|linebreaksbr }}</div>
+      {% if result.confirmation %}
+        <p>确认决定：{{ result.confirmation.get_decision_display }}</p>
+        <p>确认人：{{ result.confirmation.reporter.real_name|default:result.confirmation.reporter.username }}（{{ result.confirmation.reporter.username }}）</p>
+        <time datetime="{{ result.confirmation.created_at|date:'c' }}">{{ result.confirmation.created_at|date:'Y-m-d H:i:s' }}</time>
+        {% if result.confirmation.reason %}
+          <div class="description-text">确认说明：{{ result.confirmation.reason|linebreaksbr }}</div>
+        {% endif %}
+      {% else %}
+        <p>尚无报修人确认记录。</p>
+      {% endif %}
+    </article>
+  {% empty %}
+    <p>尚未提交维修结果。</p>
+  {% endfor %}
+</details>
+
+<details class="record-disclosure">
+  <summary>操作历史 · {{ history|length }}条</summary>
+  {% include "tickets/_history.html" %}
+</details>
+</section>

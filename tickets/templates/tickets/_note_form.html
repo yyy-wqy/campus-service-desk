@@ -1,3 +1,4 @@
+{% if can_add_note or note_form.errors %}
 <section class="surface-card">
   <h2>追加说明</h2>
   {{ note_form.non_field_errors }}
@@ -22,3 +23,5 @@
     <p>当前工单或账号状态不允许追加说明，历史记录仍可查看。</p>
   {% endif %}
 </section>
+
+{% endif %}

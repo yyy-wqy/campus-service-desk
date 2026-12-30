@@ -1,0 +1,30 @@
+<section class="surface-card workflow-overview" aria-labelledby="workflow-heading">
+  <div class="workflow-heading">
+    <h2 id="workflow-heading">当前进度</h2>
+    <strong>{% if ticket.cancellation_pending %}取消审核中 · {% endif %}{{ ticket.get_status_display }}</strong>
+  </div>
+  {% if workflow_steps %}
+    <ol class="workflow-steps" aria-label="工单处理流程">
+      {% for step in workflow_steps %}
+        <li class="is-{{ step.state }}" {% if step.state == 'current' %}aria-current="step"{% endif %}>
+          <span class="workflow-dot" aria-hidden="true">{% if step.state == 'done' %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+          <span>{{ step.label }}{% if step.state == 'current' %}<small>当前阶段</small>{% endif %}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  {% endif %}
+  <p class="workflow-next">{{ workflow_hint }}</p>
+  {% if assignment_wait_reason %}<p class="description-text"><strong>未分派原因：</strong>{{ assignment_wait_reason }}</p>{% endif %}
+  {% if workflow_rework_reason %}<p class="description-text">未解决原因：{{ workflow_rework_reason|linebreaksbr }}</p>{% endif %}
+  {% if ticket.status == 'pending_confirmation' and latest_repair_result %}
+    <div class="workflow-result">
+      <strong>第{{ latest_repair_result.round_number }}轮维修结果</strong>
+      <span>{{ latest_repair_result.worker.real_name|default:latest_repair_result.worker.username }} · {{ latest_repair_result.created_at|date:'m-d H:i' }}</span>
+      <p class="description-text">{{ latest_repair_result.content|linebreaksbr }}</p>
+    </div>
+  {% endif %}
+  <div class="workflow-links">
+    {% if can_start_repair or can_add_repair_progress or can_confirm_repair_result %}<a href="#repair-actions">{% if can_confirm_repair_result %}去确认维修结果{% else %}去处理工单{% endif %}</a>{% endif %}
+    <a href="#ticket-records">查看处理记录</a>
+  </div>
+</section>

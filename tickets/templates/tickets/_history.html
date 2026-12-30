@@ -1,7 +1,6 @@
 <section class="surface-card ticket-history">
-  <h2>操作历史</h2>
   <ol>
-    {% for event in history %}
+    {% for event in history reversed %}
       <li>
         <p>
           <strong>{{ event.get_event_type_display }}</strong>
@@ -13,7 +12,7 @@
           记录人：{{ event.actor.real_name|default:event.actor.username }}
           （{{ event.actor.username }}）
         </p>
-        {% if event.from_status or event.to_status %}
+        {% if event.from_status != event.to_status %}
           <p>状态：{{ event.get_from_status_display }} → {{ event.get_to_status_display }}</p>
         {% endif %}
         <div class="description-text">
