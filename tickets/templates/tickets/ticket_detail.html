@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}{{ ticket.number }}｜校园智办{% endblock %}
-{% block extra_css %}{% if can_read_chat %}<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=chat-dialog-1">{% endif %}{% endblock %}
+{% block extra_css %}{% if can_read_chat %}<link rel="stylesheet" href="{% static 'css/chat.css' %}?v=chat-dialog-1">{% endif %}<link rel="stylesheet" href="{% static 'css/ticket-progress.css' %}?v=1">{% endblock %}
 
 {% block content %}
   <section class="page-heading page-heading-row">
@@ -19,6 +19,7 @@
     </div>
   </section>
 
+  {% include "tickets/_workflow_summary.html" %}
   <div class="detail-grid">
     <article class="surface-card detail-main">
       <h2>故障描述</h2>
@@ -138,7 +139,7 @@
   {% include "tickets/_rating.html" %}
   {% include "tickets/_photos.html" %}
   {% include "tickets/_repair_workflow.html" %}
-  {% include "tickets/_history.html" %}
+  {% include "tickets/_repair_records.html" %}
   {% include "tickets/_note_form.html" %}
   {% if cancellation_records %}
     <section class="surface-card cancellation-history">

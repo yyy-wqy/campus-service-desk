@@ -1,4 +1,5 @@
-<section class="surface-card">
+{% if can_start_repair or can_add_repair_progress or can_submit_repair_result or can_confirm_repair_result or repair_error_form.errors or repair_conflict %}
+<section class="surface-card" id="repair-actions">
   <h2>维修处理</h2>
   {% if repair_error_form.errors and not repair_conflict %}
     <div class="form-alert" role="alert">{{ repair_error_form.errors }}</div>
@@ -51,7 +52,7 @@
 
   {% if can_confirm_repair_result and not repair_conflict %}
     <h3>确认本轮维修结果</h3>
-    <p>请先核对下方本轮维修结果。选择“已解决”后工单将正式完成，不能继续提交维修进度或结果；选择“未解决”须填写原因，工单会退回继续维修。</p>
+    <p>请先核对顶部本轮维修结果。选择“已解决”后工单将正式完成，不能继续提交维修进度或结果；选择“未解决”须填写原因，工单会退回继续维修。</p>
     <form class="ticket-form" method="post" action="{% url 'tickets:repair_action' ticket.pk 'confirm' %}">
       {% csrf_token %}
       {% include "registration/recovery_fields.html" with form=repair_confirm_form %}
@@ -60,40 +61,4 @@
   {% endif %}
 </section>
 
-<section class="surface-card">
-  <h2>维修进度记录</h2>
-  {% for progress in repair_progress %}
-    <article>
-      <h3>第{{ progress.round_number }}轮进度</h3>
-      <p>维修人员：{{ progress.worker.real_name|default:progress.worker.username }}（{{ progress.worker.username }}）</p>
-      <time datetime="{{ progress.created_at|date:'c' }}">{{ progress.created_at|date:'Y-m-d H:i:s' }}</time>
-      <div class="description-text">{{ progress.content|linebreaksbr }}</div>
-    </article>
-  {% empty %}
-    <p>暂无维修进度记录。</p>
-  {% endfor %}
-</section>
-
-<section class="surface-card">
-  <h2>历轮维修结果与确认</h2>
-  {% for result in repair_results %}
-    <article>
-      <h3>第{{ result.round_number }}轮维修结果</h3>
-      <p>提交人：{{ result.worker.real_name|default:result.worker.username }}（{{ result.worker.username }}）</p>
-      <time datetime="{{ result.created_at|date:'c' }}">{{ result.created_at|date:'Y-m-d H:i:s' }}</time>
-      <div class="description-text">{{ result.content|linebreaksbr }}</div>
-      {% if result.confirmation %}
-        <p>确认决定：{{ result.confirmation.get_decision_display }}</p>
-        <p>确认人：{{ result.confirmation.reporter.real_name|default:result.confirmation.reporter.username }}（{{ result.confirmation.reporter.username }}）</p>
-        <time datetime="{{ result.confirmation.created_at|date:'c' }}">{{ result.confirmation.created_at|date:'Y-m-d H:i:s' }}</time>
-        {% if result.confirmation.reason %}
-          <div class="description-text">确认说明：{{ result.confirmation.reason|linebreaksbr }}</div>
-        {% endif %}
-      {% else %}
-        <p>尚无报修人确认记录。</p>
-      {% endif %}
-    </article>
-  {% empty %}
-    <p>尚未提交维修结果。</p>
-  {% endfor %}
-</section>
+{% endif %}
