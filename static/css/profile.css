@@ -49,6 +49,13 @@
 .profile-row a { flex: none; font-size: 13px; font-weight: 600; text-decoration: none; padding: 8px 12px; color: #116850; background: #ecf9f4; border-radius: 9px; }
 .profile-row a:hover { background: #d6f3e7; }
 .profile-school { grid-column: 1 / -1; }
+.profile-school-heading { flex-wrap: wrap; padding: 0; margin-bottom: 20px; }
+.profile-school-heading h2 { margin: 0; }
+.profile-school-help { margin: 0 0 14px; font-size: 14px; color: var(--ink-600); }
+.profile-school-form { margin-bottom: 16px; }
+.profile-school-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.profile-school-fields > .form-alert { grid-column: 1 / -1; }
+.profile-school-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .profile-school dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 0 0 20px; }
 .profile-school dt { font-size: 13px; color: var(--ink-600); }
 .profile-school dd { margin: 6px 0 0; font-size: 15px; }
@@ -69,4 +76,5 @@
   .profile-name strong { font-size: 19px; }
   .profile-banner p { font-size: 12px; }
   .profile-school dl { grid-template-columns: repeat(2, 1fr); }
+  .profile-school-fields { grid-template-columns: minmax(0, 1fr); }
 }

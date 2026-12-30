@@ -12,6 +12,9 @@
       <p>提交于 {{ ticket.created_at|date:'Y-m-d H:i' }}</p>
     </div>
     <div class="ticket-status-group">
+      {% if can_edit_report_details %}
+        <a class="button button-secondary" href="{% url 'tickets:edit' ticket.pk %}">编辑工单</a>
+      {% endif %}
       <span class="ticket-status ticket-status-large">{{ ticket.get_status_display }}</span>
       {% if ticket.cancellation_pending %}
         <span class="ticket-status ticket-status-pending">取消申请待审核</span>

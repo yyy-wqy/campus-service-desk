@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}工单列表｜校园智办{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/ticket-list.css' %}?v=compact-3">{% endblock %}
 
 {% block content %}
-  <section class="page-heading page-heading-row">
+  <section class="page-heading page-heading-row ticket-page-heading">
     <div>
       <p class="eyebrow">SERVICE TICKETS</p>
       <h1>{% if user.role == 'maintenance' %}我的任务{% elif user.role == 'admin' %}工单管理{% else %}我的工单{% endif %}</h1>
@@ -13,21 +15,88 @@
     {% if user.role == 'admin' %}<a class="button button-secondary" href="{% url 'tickets:dispatch' %}">自动派单</a>{% endif %}
   </section>
 
-  <section class="surface-card">
-    <h2>查询工单</h2>
-    <form method="get" class="ticket-form">
-      {% for field in query_form %}
-        <div class="field-group">
-          {{ field.label_tag }}
-          {{ field }}
-          {{ field.errors }}
+  <section class="ticket-query" aria-label="查询工单">
+    <form method="get" class="ticket-filter-form" role="search">
+      <div class="ticket-filter-bar">
+        <div class="ticket-filter-field ticket-filter-keyword">
+          <label for="{{ query_form.q.id_for_label }}">{{ query_form.q.label }}</label>
+          <div class="ticket-search-control">
+            <svg class="ticket-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="10.5" cy="10.5" r="6.5"></circle>
+              <path d="m15.5 15.5 4.5 4.5"></path>
+            </svg>
+            {{ query_form.q }}
+          </div>
+          {{ query_form.q.errors }}
         </div>
-      {% endfor %}
-      {{ query_form.non_field_errors }}
-      <div class="form-actions">
-        <button type="submit" class="button button-primary">查询</button>
-        <a href="{{ request.path }}" class="button button-secondary">重置</a>
+        <div class="ticket-filter-field ticket-filter-status">
+          <label for="{{ query_form.status.id_for_label }}">{{ query_form.status.label }}</label>
+          {{ query_form.status }}
+          {{ query_form.status.errors }}
+        </div>
+        <div class="ticket-filter-actions">
+          <button type="submit" class="button button-primary">查询</button>
+          {% if has_active_filters %}<a href="{{ request.path }}" class="button button-secondary">重置</a>{% endif %}
+        </div>
       </div>
+      {{ query_form.non_field_errors }}
+      <details class="ticket-advanced"{% if advanced_open %} open{% endif %}>
+        <summary>
+          更多筛选
+          {% if advanced_filter_count %}<span class="ticket-filter-count">已应用 {{ advanced_filter_count }} 项</span>{% endif %}
+        </summary>
+        <div class="ticket-filter-advanced">
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.priority.id_for_label }}">{{ query_form.priority.label }}</label>
+            {{ query_form.priority }}
+            {{ query_form.priority.errors }}
+          </div>
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.cancellation.id_for_label }}">{{ query_form.cancellation.label }}</label>
+            {{ query_form.cancellation }}
+            {{ query_form.cancellation.errors }}
+          </div>
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.building.id_for_label }}">{{ query_form.building.label }}</label>
+            {{ query_form.building }}
+            {{ query_form.building.errors }}
+          </div>
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.category.id_for_label }}">{{ query_form.category.label }}</label>
+            {{ query_form.category }}
+            {{ query_form.category.errors }}
+          </div>
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.start_date.id_for_label }}">{{ query_form.start_date.label }}</label>
+            {{ query_form.start_date }}
+            {{ query_form.start_date.errors }}
+          </div>
+          <div class="ticket-filter-field">
+            <label for="{{ query_form.end_date.id_for_label }}">{{ query_form.end_date.label }}</label>
+            {{ query_form.end_date }}
+            {{ query_form.end_date.errors }}
+          </div>
+          {% if user.role == 'admin' %}
+            <div class="ticket-filter-field">
+              <label for="{{ query_form.department.id_for_label }}">{{ query_form.department.label }}</label>
+              {{ query_form.department }}
+              {{ query_form.department.errors }}
+            </div>
+            <div class="ticket-filter-checks">
+              <label class="ticket-filter-check" for="{{ query_form.overdue_confirmation.id_for_label }}">
+                {{ query_form.overdue_confirmation }}
+                <span>{{ query_form.overdue_confirmation.label }}</span>
+              </label>
+              <label class="ticket-filter-check" for="{{ query_form.awaiting_assignment.id_for_label }}">
+                {{ query_form.awaiting_assignment }}
+                <span>{{ query_form.awaiting_assignment.label }}</span>
+              </label>
+              {{ query_form.overdue_confirmation.errors }}
+              {{ query_form.awaiting_assignment.errors }}
+            </div>
+          {% endif %}
+        </div>
+      </details>
     </form>
   </section>
 
@@ -35,7 +104,7 @@
     <p role="alert">{{ page_error }} <a href="?{{ query_string }}">返回第一页</a></p>
   {% endif %}
   {% if page_obj != None %}
-  <p>共 {{ page_obj.paginator.count }} 条工单</p>
+  <p class="ticket-results-count">共 {{ page_obj.paginator.count }} 条工单</p>
   <div class="ticket-list">
     {% for ticket in tickets %}
       <a class="ticket-row" href="{% url 'tickets:detail' ticket.pk %}">

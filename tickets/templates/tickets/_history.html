@@ -18,6 +18,27 @@
         <div class="description-text">
           {{ event.description|default:'无补充说明'|linebreaksbr }}
         </div>
+        {% if event.event_type == "details_edited" %}
+          <details>
+            <summary>查看修改前后内容</summary>
+            <dl class="detail-list">
+              {% for change in event.metadata.changes %}
+                {% if change.label %}
+                  <div>
+                    <dt>{{ change.label }}</dt>
+                    {% if change.field == "location_kind" %}
+                      <dd>修改前 {% if change.before == "room" %}室内{% else %}公共区域{% endif %}<br>
+                        修改后 {% if change.after == "room" %}室内{% else %}公共区域{% endif %}</dd>
+                    {% else %}
+                      <dd>修改前 {{ change.before|default:'未填写'|linebreaksbr }}<br>
+                        修改后 {{ change.after|default:'未填写'|linebreaksbr }}</dd>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              {% endfor %}
+            </dl>
+          </details>
+        {% endif %}
       </li>
     {% empty %}
       <li>暂无操作历史。</li>

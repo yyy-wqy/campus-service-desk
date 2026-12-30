@@ -17,7 +17,9 @@ from .forms import CancellationRequestForm, CancellationReviewForm, TicketCreate
 from .models import Ticket, TicketCancellation, TicketHistory
 from .note_forms import TicketNoteForm
 from .note_services import can_add_ticket_note
-from .permissions import can_confirm_ticket, can_create_ticket, can_manage_ticket, visible_tickets
+from .permissions import (
+    can_confirm_ticket, can_create_ticket, can_edit_report_details, can_manage_ticket, visible_tickets,
+)
 from .query_dates import filter_creation_dates
 from .query_forms import AdminTicketQueryForm, TicketQueryForm, filter_ticket_department
 from .photo_forms import PhotoUploadForm
@@ -90,9 +92,15 @@ def ticket_list(request):
         )
     form_class = AdminTicketQueryForm if is_manager else TicketQueryForm
     form = form_class(request.GET, visible_tickets=visible)
+    advanced_fields = [
+        "priority", "cancellation", "building", "category", "start_date", "end_date",
+    ]
+    if is_manager:
+        advanced_fields += ["department", "overdue_confirmation", "awaiting_assignment"]
     page = None
     page_error = ""
     query_string = ""
+    advanced_filter_count = 0
     if form.is_valid():
         data = form.cleaned_data
         if data["q"]:
@@ -133,7 +141,14 @@ def ticket_list(request):
             page = paginator.page(request.GET.get("page", "1"))
         except InvalidPage:
             page_error = "页码无效或已超出结果范围。"
+        advanced_filter_count = sum(1 for name in advanced_fields if data.get(name))
 
+    has_active_filters = any(
+        request.GET.get(name, "").strip() for name in form.fields
+    )
+    advanced_open = bool(
+        advanced_filter_count or any(name in form.errors for name in advanced_fields)
+    )
     return render(
         request,
         "tickets/ticket_list.html",
@@ -143,6 +158,9 @@ def ticket_list(request):
             "page_obj": page,
             "page_error": page_error,
             "query_string": query_string,
+            "advanced_open": advanced_open,
+            "advanced_filter_count": advanced_filter_count,
+            "has_active_filters": has_active_filters,
         },
     )
 
@@ -181,6 +199,7 @@ def ticket_detail_context(
         "history": ticket.history.select_related("actor").order_by("created_at", "pk"),
         "note_form": note_form if note_form is not None else TicketNoteForm(),
         "can_add_note": can_add_ticket_note(user, ticket),
+        "can_edit_report_details": can_edit_report_details(user, ticket),
     }
     if can_manage_ticket(user):
         from .auto_dispatch import queue_state

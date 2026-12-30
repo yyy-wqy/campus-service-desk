@@ -561,23 +561,27 @@ class QualificationMigrationTests(TransactionTestCase):
                 if application_status is not None:
                     OldApplication.objects.create(worker=worker, status=application_status)
 
-            MigrationExecutor(connection).migrate([after])
-            self.assertEqual(Application.objects.count(), 7)
+            migrated_apps = MigrationExecutor(connection).migrate([after]).apps
+            MigratedUser = migrated_apps.get_model("accounts", "User")
+            MigratedApplication = migrated_apps.get_model("accounts", "MaintenanceApplication")
+            self.assertEqual(MigratedApplication.objects.count(), 7)
             for status in ("pending", "approved", "rejected"):
-                user = User.objects.get(username=f"legacy_{status}")
+                user = MigratedUser.objects.get(username=f"legacy_{status}")
                 expected = "rejected" if status == "rejected" else "draft"
                 self.assertEqual((user.approval_status, user.real_name, user.organization_number), (expected, "原姓名", "UNIT-OLD"))
                 self.assertEqual(user.qualification_application.status, expected)
-                self.assertFalse(user.can_handle_maintenance)
             for username, status in (
                 ("supplement", "needs_more"), ("blocked_mismatch", "pending"),
                 ("approved_and_disabled", "approved"), ("missing_application", "draft"),
             ):
-                worker = User.objects.get(username=username)
+                worker = MigratedUser.objects.get(username=username)
                 self.assertEqual((worker.approval_status, worker.qualification_application.status), (status, status))
-                self.assertFalse(worker.can_handle_maintenance)
-            self.assertFalse(User.objects.get(username="approved_and_disabled").is_active)
-            self.assertEqual(User.objects.get(username="legacy_student").approval_status, "pending")
+            self.assertFalse(MigratedUser.objects.get(username="approved_and_disabled").is_active)
+            self.assertEqual(MigratedUser.objects.get(username="legacy_student").approval_status, "pending")
         finally:
             executor = MigrationExecutor(connection)
             executor.migrate(executor.loader.graph.leaf_nodes())
+
+        # Runtime model methods require the current schema, restored above.
+        for worker in User.objects.filter(role=User.Role.MAINTENANCE):
+            self.assertFalse(worker.can_handle_maintenance)

@@ -256,6 +256,43 @@ class TicketQueryHistoryTests(TestCase):
                 self.assertEqual(self.list_ids(response), set())
                 self.assertTrue(response.context["query_form"].errors)
 
+    def test_filter_panel_is_collapsed_until_advanced_filters_are_used(self):
+        self.client.force_login(self.users["student_a"])
+        url = reverse("tickets:list")
+        response = self.client.get(url)
+        self.assertContains(response, "ticket-filter-form")
+        self.assertContains(response, '<details class="ticket-advanced">', html=False)
+        self.assertNotContains(response, "已应用")
+        self.assertFalse(response.context["advanced_open"])
+        self.assertEqual(response.context["advanced_filter_count"], 0)
+        self.assertFalse(response.context["has_active_filters"])
+
+        response = self.client.get(url, {"priority": "urgent"})
+        self.assertContains(response, '<details class="ticket-advanced" open>', html=False)
+        self.assertContains(response, "已应用 1 项")
+        self.assertTrue(response.context["advanced_open"])
+        self.assertEqual(response.context["advanced_filter_count"], 1)
+        self.assertTrue(response.context["has_active_filters"])
+
+        response = self.client.get(url, {"priority": "urgent", "building": "unknown"})
+        self.assertTrue(response.context["advanced_open"])
+        self.assertEqual(response.context["advanced_filter_count"], 0)
+        self.assertTrue(response.context["has_active_filters"])
+        self.assertIsNone(response.context["page_obj"])
+        self.assertNotContains(response, "已应用")
+        self.assertTrue(response.context["query_form"].errors["building"])
+
+    def test_admin_filter_panel_counts_management_filters(self):
+        self.client.force_login(self.users["manager"])
+        response = self.client.get(reverse("tickets:manage"), {
+            "department": "unassigned",
+            "awaiting_assignment": "on",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["advanced_open"])
+        self.assertEqual(response.context["advanced_filter_count"], 2)
+        self.assertContains(response, "已应用 2 项")
+
     def test_history_shows_events_in_order_with_actor_and_time(self):
         descriptions = [
             "维修人员首次提交处理结果",

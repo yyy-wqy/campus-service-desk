@@ -65,6 +65,14 @@ def can_confirm_ticket(user, ticket):
     )
 
 
+def report_details_editable(ticket):
+    return ticket.status == Ticket.Status.PENDING_ACCEPTANCE and not ticket.cancellation_pending
+
+
+def can_edit_report_details(user, ticket):
+    return report_details_editable(ticket) and can_confirm_ticket(user, ticket)
+
+
 def can_manage_ticket(user):
     current = current_business_user(user)
     return current is not None and current.role == User.Role.ADMIN

@@ -14,7 +14,7 @@ def copy_preferred_visit_times(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("tickets", "0013_seed_dispatch_defaults"),
+        ("tickets", "0014_ticket_details_edited_event"),
     ]
 
     operations = [
@@ -41,6 +41,7 @@ class Migration(migrations.Migration):
                     ("transferred", "转派"),
                     ("priority_changed", "优先级变更"),
                     ("note_added", "追加说明"),
+                    ("details_edited", "更正报修信息"),
                     ("progress_added", "维修进度"),
                     ("cancellation_changed", "取消申请变更"),
                     ("visit_rescheduled", "改约"),
