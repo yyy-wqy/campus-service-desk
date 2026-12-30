@@ -1,7 +1,7 @@
 from django.urls import path
 from . import ai_views, dispatch_views, rating_views
 
-from . import note_views, photo_views, repair_views, transfer_views, views
+from . import edit_views, note_views, photo_views, repair_views, transfer_views, views
 
 app_name = "tickets"
 
@@ -18,6 +18,7 @@ urlpatterns = [
     path("photos/<int:photo_id>/", photo_views.read, name="photo_read"),
     path("<int:pk>/repair/<str:action>/", repair_views.repair_action, name="repair_action"),
     path("<int:pk>/notes/", note_views.ticket_note_add, name="add_note"),
+    path("<int:pk>/edit/", edit_views.edit_ticket, name="edit"),
     path("", views.ticket_list, name="list"),
     path("create/", views.ticket_create, name="create"),
     path("ai-suggest/", ai_views.ai_suggest, name="ai_suggest"),

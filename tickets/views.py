@@ -17,7 +17,9 @@ from .forms import CancellationRequestForm, CancellationReviewForm, TicketCreate
 from .models import Ticket, TicketCancellation, TicketHistory
 from .note_forms import TicketNoteForm
 from .note_services import can_add_ticket_note
-from .permissions import can_confirm_ticket, can_create_ticket, can_manage_ticket, visible_tickets
+from .permissions import (
+    can_confirm_ticket, can_create_ticket, can_edit_report_details, can_manage_ticket, visible_tickets,
+)
 from .query_dates import filter_creation_dates
 from .query_forms import AdminTicketQueryForm, TicketQueryForm, filter_ticket_department
 from .photo_forms import PhotoUploadForm
@@ -180,6 +182,7 @@ def ticket_detail_context(
         "history": ticket.history.select_related("actor").order_by("created_at", "pk"),
         "note_form": note_form if note_form is not None else TicketNoteForm(),
         "can_add_note": can_add_ticket_note(user, ticket),
+        "can_edit_report_details": can_edit_report_details(user, ticket),
     }
     if can_manage_ticket(user):
         from .auto_dispatch import queue_state
