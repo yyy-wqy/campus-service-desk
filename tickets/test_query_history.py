@@ -276,7 +276,10 @@ class TicketQueryHistoryTests(TestCase):
 
         response = self.client.get(url, {"priority": "urgent", "building": "unknown"})
         self.assertTrue(response.context["advanced_open"])
-        self.assertEqual(response.context["advanced_filter_count"], 2)
+        self.assertEqual(response.context["advanced_filter_count"], 0)
+        self.assertTrue(response.context["has_active_filters"])
+        self.assertIsNone(response.context["page_obj"])
+        self.assertNotContains(response, "已应用")
         self.assertTrue(response.context["query_form"].errors["building"])
 
     def test_admin_filter_panel_counts_management_filters(self):

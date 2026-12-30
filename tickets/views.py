@@ -97,6 +97,7 @@ def ticket_list(request):
     page = None
     page_error = ""
     query_string = ""
+    advanced_filter_count = 0
     if form.is_valid():
         data = form.cleaned_data
         if data["q"]:
@@ -137,10 +138,8 @@ def ticket_list(request):
             page = paginator.page(request.GET.get("page", "1"))
         except InvalidPage:
             page_error = "页码无效或已超出结果范围。"
+        advanced_filter_count = sum(1 for name in advanced_fields if data.get(name))
 
-    advanced_filter_count = sum(
-        1 for name in advanced_fields if request.GET.get(name, "").strip()
-    )
     has_active_filters = any(
         request.GET.get(name, "").strip() for name in form.fields
     )

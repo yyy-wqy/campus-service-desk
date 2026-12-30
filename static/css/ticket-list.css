@@ -3,6 +3,7 @@
 .ticket-page-heading h1 { font-size: clamp(28px, 3vw, 38px); }
 .ticket-query {
   position: relative;
+  container-type: inline-size;
   margin-bottom: 20px;
   padding: 16px 18px;
   background:
@@ -154,6 +155,12 @@
   background: var(--mint-500);
   border-radius: 50%;
   content: "";
+}
+
+/* The three-column bar needs 586px; move actions to their own row when it is narrower. */
+@container (max-width: 585px) {
+  .ticket-filter-bar { grid-template-columns: minmax(0, 1fr) minmax(168px, 210px); }
+  .ticket-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
 
 @media (max-width: 1100px) {
