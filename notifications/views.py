@@ -1,16 +1,13 @@
-from django.conf import settings
-from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.http import require_GET, require_POST
 from django.views.decorators.cache import never_cache
 
 from .access import target_url
-from .forms import NotificationPreferenceForm
-from .models import Notification, NotificationPreference
+from .models import Notification
 from .services import current_recipient
 
 
@@ -59,23 +56,6 @@ def mark_read(request, pk):
     get_object_or_404(notifications, pk=pk)
     Notification.objects.filter(pk=pk, recipient=current, read_at=None).update(read_at=timezone.now())
     return redirect("notifications:list")
-
-
-@login_required
-@require_http_methods(["GET", "POST"])
-@never_cache
-def preferences(request):
-    current, _ = personal_notifications(request)
-    preference, _ = NotificationPreference.objects.get_or_create(user=current)
-    form = NotificationPreferenceForm(request.POST if request.method == "POST" else None, instance=preference)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "邮件通知偏好已保存。")
-        return redirect("notifications:preferences")
-    return render(request, "notifications/preferences.html", {
-        "form": form,
-        "email_channel_enabled": bool(getattr(settings, "NOTIFICATION_EMAIL_ENABLED", False)),
-    })
 
 
 @login_required

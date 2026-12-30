@@ -12,6 +12,23 @@ from .services import deliver
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class NotificationTests(TicketFixtureMixin, TestCase):
+    def test_business_event_only_creates_in_app_notifications(self):
+        from django.core import mail
+        from django.core.management import get_commands
+
+        self.client.force_login(self.student)
+        with patch("django.core.mail.backends.smtp.EmailBackend.send_messages") as smtp:
+            event, _ = self.event()
+        smtp.assert_not_called()
+        self.assertFalse(getattr(mail, "outbox", []))
+        self.assertTrue(Notification.objects.filter(event=event, recipient=self.student).exists())
+        response = self.client.get(reverse("notifications:list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "邮件通知设置")
+        self.assertEqual(self.client.get("/notifications/preferences/").status_code, 404)
+        self.assertEqual(self.client.post("/notifications/preferences/", {}).status_code, 404)
+        self.assertNotIn("send_notification_deliveries", get_commands())
+
     def event(self, recipient=None, key="test:1"):
         ticket = self.create_valid_ticket()
         event = deliver(event_key=key, kind="result", recipient_ids=[(recipient or self.student).pk],

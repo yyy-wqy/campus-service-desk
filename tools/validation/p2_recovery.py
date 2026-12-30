@@ -18,9 +18,7 @@ from django.test import Client, override_settings
 from accounts.models import MaintenanceMaterial, StudentRosterEntry, User
 from core.backups import create_backup, digest, restore_backup, verify_backup
 from locations.models import FaultCategory, MaintenanceDepartment
-from notifications.delivery import dispatch_due_deliveries
-from notifications.models import Notification, NotificationDelivery
-from notifications.providers import SimulatedNotificationProvider
+from notifications.models import Notification
 from tickets.auto_dispatch import latest_switches
 from tickets.models import DispatchRecord, ExportAudit, StatisticsExport, Ticket
 from tickets.services import accept_and_assign_ticket, create_ticket
@@ -83,7 +81,7 @@ def permissions_and_ownership():
     return completed.count()
 
 
-def transfer_and_mail():
+def transfer_and_notifications():
     original = Ticket.objects.filter(status="completed").first()
     manager = User.objects.get(username="validation-15")
     old, new = [User.objects.get(username=f"validation-{i}") for i in (10, 11)]
@@ -102,17 +100,9 @@ def transfer_and_mail():
     assert moved.department == target and c.get(link).status_code == 404
     c.force_login(new)
     assert c.get(link).status_code == 200
-    provider = SimulatedNotificationProvider()
-    with override_settings(NOTIFICATION_EMAIL_ENABLED=True, NOTIFICATION_EMAIL_HOURLY_LIMIT=100):
-        summary = dispatch_due_deliveries(provider)
-        sent = len(provider.requests)
-        assert sent > 0 and all(r.template == "generic_update" for r in provider.requests)
-        assert len({r.key for r in provider.requests}) == sent
-        assert NotificationDelivery.objects.filter(event__kind="assigned", event__ticket=original,
-                                                    recipient=original.current_assignee, status="accepted").exists()
-        dispatch_due_deliveries(provider)
-        assert len(provider.requests) == sent
-    return summary["outcomes"]
+    assert Notification.objects.filter(event__kind="assigned", event__ticket=original,
+                                       recipient=original.current_assignee).exists()
+    return {"in_app_notification": "passed"}
 
 
 def rollback():
@@ -180,7 +170,7 @@ if __name__ == "__main__":
         result = {"exact_rows": True}
         if step == "restore":
             result["completed_workflows"] = permissions_and_ownership()
-            result["simulated_email"] = transfer_and_mail()
+            result["in_app_notifications"] = transfer_and_notifications()
             result["cross_department_access_changed"] = True
         else:
             result.update(rollback())

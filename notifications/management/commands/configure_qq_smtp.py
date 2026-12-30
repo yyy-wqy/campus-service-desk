@@ -3,30 +3,18 @@ import warnings
 from getpass import GetPassWarning, getpass
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ValidationError
 from django.core.mail.backends.smtp import EmailBackend
 from django.core.management.base import BaseCommand, CommandError
 from django.core.validators import validate_email
 
-from notifications.smtp_setup import business_portal_origin, check_smtp_connection, update_environment_file
+from notifications.smtp_setup import check_smtp_connection, update_environment_file
 
 
 class Command(BaseCommand):
     help = "配置团队的 QQ 发件邮箱，验证后将配置写入本机项目的 .env。"
 
-    def add_arguments(self, parser):
-        parser.add_argument(
-            "--work-order-origin",
-            help="同时开启工单邮件并设置通知链接使用的站点源地址。",
-        )
-
     def handle(self, *args, **options):
-        origin = options["work_order_origin"]
-        if origin is not None:
-            try:
-                origin = business_portal_origin(origin).geturl().rstrip("/")
-            except ImproperlyConfigured as error:
-                raise CommandError(str(error)) from None
         if not sys.stdin.isatty():
             raise CommandError("请在交互终端运行，授权码仅在终端的隐藏提示中输入。")
 
@@ -59,13 +47,5 @@ class Command(BaseCommand):
             "DJANGO_EMAIL_USE_SSL": "True",
             "DJANGO_EMAIL_USE_TLS": "False",
         }
-        if origin is not None:
-            values.update(
-                DJANGO_NOTIFICATION_EMAIL_ENABLED="True",
-                DJANGO_NOTIFICATION_EMAIL_PROVIDER="notifications.mail_transport.SmtpNotificationProvider",
-                DJANGO_NOTIFICATION_PORTAL_ORIGIN=origin,
-            )
         update_environment_file(settings.BASE_DIR / ".env", values)
         self.stdout.write(self.style.SUCCESS("QQ SMTP 认证通过，配置已保存至本机 .env。请重启应用。"))
-        if origin is not None:
-            self.stdout.write("触发工单事件后运行 python manage.py send_notification_deliveries 投递邮件。")

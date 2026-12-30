@@ -101,7 +101,6 @@ P1联合验收复现：在独立 `run-*` 目录设置 `VALIDATION_ROOT`，使用
 ```powershell
 $env:DJANGO_SETTINGS_MODULE = 'tools.validation.settings'
 $env:DJANGO_ALLOWED_HOSTS = '127.0.0.1,localhost,testserver'
-$env:DJANGO_NOTIFICATION_EMAIL_ENABLED = 'False'
 $env:PYTHONUTF8 = '1'
 $run = Get-Date -Format 'yyyyMMdd-HHmmss'
 $env:VALIDATION_ROOT = Join-Path $PWD ".runtime/run-$run-ui"
@@ -132,16 +131,19 @@ node --test tests/js/*.cjs
 ## P2 报修验收与部署准备
 
 1. 部署前暂停写入和后台作业，保留同一时点的旧版代码、数据库、媒体、私有附件及配置。用 `backup_site` 备份并在隔离目录验证恢复。使用正式运行账号安装 `requirements.txt`，执行 `python manage.py migrate`、`python manage.py prepare_ticket_photo_storage` 和 `python manage.py check --deploy`，逐项处理部署警告。
-2. 核对管理员的维修材料审核权限、部门成员和类别规则。先以授权测试账号验证名单、验证码、工单、转派后的撤权及汇总 CSV。确认站内通知后再启用外部邮件，确认派单预览后再按类别开启。
-3. 核对备份、确认提醒、派单、邮件投递和统计文件清理的运行账号、路径、频率及失败告警。每小时执行 `python manage.py cleanup_statistics_exports`，到期拒绝下载并清理内容、保留审计。逐个核对最近一次结果。
+2. 核对管理员的维修材料审核权限、部门成员和类别规则。先以授权测试账号验证名单、注册验证码、密码找回、工单、转派后的撤权及汇总 CSV。确认业务事件只产生站内通知并可在通知中心按权限查看，再确认派单预览后按类别开启。业务邮件通知已移除，不再配置业务邮件开关、用户业务邮件偏好或外部发送提供方。
+3. 核对备份、确认提醒、派单、自动派单和统计文件清理的运行账号、路径、频率及失败告警。每小时执行 `python manage.py cleanup_statistics_exports`，到期拒绝下载并清理内容、保留审计。业务邮件投递队列及 `send_notification_deliveries` 定时任务已移除，部署环境不应再注册该任务；从旧版本升级时按[移除业务邮件通知](#移除业务邮件通知)先停止并移除旧任务。逐个核对最近一次结果。
 4. 回退时关闭自动派单、停止新入队和定时任务。通过正常分派或取消流程清空待分派队列，仍有无处理人的待处理记录时不可恢复旧约束。暂停写入，保存当前快照。优先在独立目录恢复配套旧版快照，核查快照后新增工单、名单与附件的处置方案，再切换服务。任务 44 脚本的降级步骤只允许在新建演练副本执行，不能用于生产数据保留。
 
-按[任务 35 资源说明](issue-59-p2-baseline.md#外部资源及应用边界)区分开发验证与正式启用。使用合成名单、模拟资质材料和测试邮箱。#65 验证投递状态、去重和有限重试，#66 验证发送、验证码和服务商响应，并记录联合验收结果。开发机不注册计划任务，不备份个人文件。#65 的实现、表结构和 #66 适配接口见[任务38投递说明](issue-65-notification-delivery.md)。
+按[任务 35 资源说明](issue-59-p2-baseline.md#外部资源及应用边界)区分开发验证与正式启用。使用合成名单、模拟资质材料和测试邮箱。业务消息只验证站内通知的生成、权限、已读和重复事件处理；账号邮件只验证注册验证码和密码找回的模板、验证码生命周期、SMTP 受理结果与实际收信。开发机不注册业务邮件投递计划任务，不备份个人文件。业务邮件的历史实现见[任务38投递说明](issue-65-notification-delivery.md)；账号邮件和 SMTP 配置见[任务40账号邮件说明](issue-66-email.md)。
 
-普通业务邮件默认关闭（`DJANGO_NOTIFICATION_EMAIL_ENABLED=False`），发送方由 #66 通过 `DJANGO_NOTIFICATION_EMAIL_PROVIDER` 配置。开启前先确认供应商授权、额度、发信地址和凭据；升级执行 `python manage.py migrate`。部署负责人按重试间隔在部署环境配置周期任务执行 `python manage.py send_notification_deliveries`，先用 `--limit` 小批量核对；可使用 `tools/install_notification_delivery_task.ps1`（先 `-DescribeOnly`，默认每 1 分钟。命令读取项目根目录的 `.env`，任务进程的环境变量优先）。只有配置好发送方并开启通道后才注册该任务；通道关闭时命令拒绝执行，已登记意图保留，重新开启后继续扫描。任务不保存收件地址和正文，投递结果与失败代码可在通知应用内核对。
 
-正式导入名单前核实学院授权、维护人、访问范围和保留期限。仅授权管理员可导入。SMTP 由部署负责人单独配置测试与正式凭据、发信地址、加密方式和配额。凭据和真实名单不得提交到仓库。记录脱敏投递结果与失败原因。邮件异常时保留站内通知，暂停业务邮件任务，排查配置、配额和未知投递，禁止绕过注册验证或重放失效验证码。
+正式导入名单前核实学院授权、维护人、访问范围和保留期限。仅授权管理员可导入。SMTP 由部署负责人单独配置测试与正式凭据、发信地址、加密方式和配额。凭据和真实名单不得提交到仓库。记录脱敏投递结果与失败原因。账号邮件异常时排查 SMTP 配置和发送配额，禁止绕过注册验证或重放失效验证码。
 
 学院学生名单由管理员在“事务管理 → 学院学生名单”（`/accounts/student-roster/`）维护：下载最新 Excel 模板、导入并查看逐行错误、手工增改、停用/恢复和查看注册状态。错误行不覆盖已有有效名单；仅管理员可查看或下载。学生注册先核对有效名单的学号、姓名和注册状态，再按预留邮箱优先、自填邮箱兜底获取 #66 验证码；名单修改不会自动重绑已有账号。冒用或异常通过名单详情的“登记异常/冒用”人工复核并记录，可同时停用关联学生账号。实现、模板和回退步骤见[任务43学院名单说明](issue-67-student-roster.md)。升级前备份并执行 `python manage.py migrate`（`accounts.0009` 仅新增表）；回退前暂停名单和注册，执行 `python manage.py migrate accounts 0008` 会删除名单与审计数据。部署须安装更新后的 `requirements.txt`（新增 `openpyxl==3.1.5`）。演示只用虚构名单，真实名单授权和有效期限由学院确认后再导入。
 
 自动派单按故障类别默认关闭。升级后先运行 `python manage.py dispatch_tickets --dry-run` 预览，再由管理员在「工单管理 → 自动派单」中开启。部署环境定期运行 `python manage.py dispatch_tickets`。接管、异常处理、定时任务和回退步骤见[任务 42 操作说明](issue-64-auto-dispatch.md)。按 #60 先迁移队列约束，回退队列约束前停止入队并处理待分派记录。#70 在隔离环境验证附件、权限、数据归属和版本回退，生产部署检查与模拟验收分别留证。
+
+### 移除业务邮件通知
+
+升级前停止并移除旧的业务邮件投递定时任务（例如 `send_notification_deliveries`），并备份数据库，再运行 `python manage.py migrate`。`notifications.0005` 移除业务邮件偏好、投递队列及尝试记录三张表，历史站内通知和账号邮件相关数据保留。旧的 `DJANGO_NOTIFICATION_EMAIL_*` 和 `DJANGO_NOTIFICATION_PORTAL_ORIGIN` 环境变量可删除。回退迁移只能重建空表，恢复历史业务邮件记录需要备份。
