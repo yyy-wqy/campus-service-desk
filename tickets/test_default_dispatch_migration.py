@@ -7,8 +7,8 @@ from tickets.migrations._dispatch_defaults_v1 import seed_defaults as seed_legac
 
 
 class DefaultAutoDispatchMigrationTests(TransactionTestCase):
-    before = ("tickets", "0014_ticket_details_edited_event")
-    after = ("tickets", "0015_enable_default_auto_dispatch")
+    before = ("tickets", "0015_visit_reschedule")
+    after = ("tickets", "0016_enable_default_auto_dispatch")
 
     def setUp(self):
         executor = MigrationExecutor(connection)

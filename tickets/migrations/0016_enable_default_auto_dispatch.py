@@ -46,7 +46,7 @@ def enable_default_dispatch(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("accounts", "0010_student_school_profile"),
-        ("tickets", "0014_ticket_details_edited_event"),
+        ("tickets", "0015_visit_reschedule"),
     ]
 
     operations = [

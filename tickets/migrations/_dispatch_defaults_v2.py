@@ -1,4 +1,4 @@
-"""Frozen defaults for migration 0015. Introduce a new version for future changes."""
+"""Frozen defaults for migration 0016. Introduce a new version for future changes."""
 
 # 每项对应建议部门、所需资质、技能关键词。
 DEFAULT_ROUTES = {

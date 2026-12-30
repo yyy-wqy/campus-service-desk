@@ -73,15 +73,18 @@ class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
 
     def test_upgrade_keeps_legacy_manual_assignment_with_dispatch_disabled(self):
         # Legacy services create tickets with the current model, so use the
-        # latest schema while reproducing the pre-defaults data state. Then
-        # roll back and upgrade again to exercise both migrations on the data.
+        # latest schema while reproducing a pre-defaults non-standard category.
+        # Then roll back to 0012 and migrate forward again so 0013 also runs.
         latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
         MigrationExecutor(connection).migrate(latest)
         self.clear_dispatch_defaults()
         TicketFixtureMixin.setUpTestData.__func__(type(self))
         self.department.name = "水电维修部"
         self.department.save(update_fields=["name"])
-        self.category.name = "照明灯具"
+        # Use a non-standard category so the default-dispatch migration leaves
+        # it untouched and the legacy no-rule manual assignment path still
+        # applies. Standard categories get default rules and are auto-enabled.
+        self.category.name = "历史报修类别"
         self.category.save(update_fields=["name"])
 
         # This approved legacy worker has no structured certificate. The existing
@@ -97,7 +100,11 @@ class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
 
         MigrationExecutor(connection).migrate([self.before])
         MigrationExecutor(connection).migrate(latest)
-        self.assertFalse(self.switches.exists())
+        # Standard categories are enabled by 0016. This non-standard category
+        # has no rule or switch, so the legacy worker can still be assigned.
+        self.assertFalse(self.switches.filter(category_id=self.category.pk).exists())
+        self.assertFalse(self.switches.filter(category_id=self.teacher_category.pk).exists())
+        self.assertTrue(self.switches.get(category__name="照明灯具").enabled)
         for form in (DepartmentAssignmentForm(ticket=pending), QueueAssignmentForm(ticket=queued)):
             self.assertTrue(form.fields["worker"].queryset.filter(pk=self.maintenance.pk).exists())
         assigned = accept_and_assign_ticket(
