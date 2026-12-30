@@ -23,6 +23,9 @@ class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
         self.switches = apps.get_model("tickets", "DispatchSwitch").objects
         self.categories = apps.get_model("locations", "FaultCategory").objects
         self.departments = apps.get_model("locations", "MaintenanceDepartment").objects
+        self.clear_dispatch_defaults()
+
+    def clear_dispatch_defaults(self):
         self.rules.all().delete()
         self.categories.all().delete()
         self.departments.all().delete()
@@ -69,6 +72,12 @@ class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
         self.assertFalse(self.rules.filter(category_id__in=[legacy.pk, duplicate.pk]).exists())
 
     def test_upgrade_keeps_legacy_manual_assignment_with_dispatch_disabled(self):
+        # Legacy services create tickets with the current model, so use the
+        # latest schema while reproducing the pre-defaults data state. Then
+        # roll back and upgrade again to exercise both migrations on the data.
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        MigrationExecutor(connection).migrate(latest)
+        self.clear_dispatch_defaults()
         TicketFixtureMixin.setUpTestData.__func__(type(self))
         self.department.name = "水电维修部"
         self.department.save(update_fields=["name"])
@@ -86,7 +95,8 @@ class DispatchDefaultsMigrationTests(TicketFixtureMixin, TransactionTestCase):
             ticket=self.create_valid_ticket(), actor=self.admin, worker=None,
         )
 
-        MigrationExecutor(connection).migrate([self.after])
+        MigrationExecutor(connection).migrate([self.before])
+        MigrationExecutor(connection).migrate(latest)
         self.assertFalse(self.switches.exists())
         for form in (DepartmentAssignmentForm(ticket=pending), QueueAssignmentForm(ticket=queued)):
             self.assertTrue(form.fields["worker"].queryset.filter(pk=self.maintenance.pk).exists())

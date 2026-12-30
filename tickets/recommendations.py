@@ -78,9 +78,9 @@ def build_recommendation(ticket, department, actor):
                          "load": worker.active_load,
                          "last_assignment": worker.last_assignment.isoformat() if worker.last_assignment else None})
         if busy_count:
-            explanation += f" 预约时段 {ticket.preferred_visit_time} 已有工单的合格维修人员：{busy_count} 人；每位维修人员每半小时时段最多一单。"
+            explanation += f" 预约时段 {ticket.scheduled_visit_time} 已有工单的合格维修人员：{busy_count} 人；每位维修人员每半小时时段最多一单。"
         if not rows and busy_count:
-            explanation += " 该时段合格维修人员均已约满，等待管理员协调其他人员或上门时间。"
+            explanation += " 该时段合格维修人员均已约满，等待管理员协调其他人员或改约上门时段。"
         elif not rows:
             explanation += f" 无匹配人员，请保留人工队列。{empty_pool_explanation(department, workers, rule)}"
     else:

@@ -153,6 +153,9 @@ class Ticket(models.Model):
     preferred_visit_time = models.CharField(
         "方便上门时间", max_length=120, blank=True
     )
+    scheduled_visit_time = models.CharField(
+        "当前预约时段", max_length=120, blank=True, default="", editable=False
+    )
 
     contact_name_snapshot = models.CharField("联系人快照", max_length=50)
     contact_phone_snapshot = models.CharField("联系方式快照", max_length=30)
@@ -333,6 +336,7 @@ class TicketHistory(models.Model):
         NOTE_ADDED = "note_added", "追加说明"
         PROGRESS_ADDED = "progress_added", "维修进度"
         CANCELLATION_CHANGED = "cancellation_changed", "取消申请变更"
+        VISIT_RESCHEDULED = "visit_rescheduled", "改约"
 
     ticket = models.ForeignKey(
         Ticket, on_delete=models.PROTECT, related_name="history", verbose_name="工单"
