@@ -30,7 +30,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
         {% if user.role == "student" %}联系方式{% else %}基本信息{% endif %}
       </h2>
-      <form method="post">
+      <form method="post" action="{% url 'accounts:profile' %}">
         {% csrf_token %}
         {% include "registration/recovery_fields.html" %}
         <button class="button button-primary" type="submit">保存资料</button>
@@ -48,21 +48,38 @@
       </div>
     </section>
     {% if user.role == "student" %}
-      <section class="profile-panel profile-school">
-        <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5ZM6 11v6q6 4 12 0v-6m4-2v8"/></svg>在校信息</h2>
-        {% if roster %}
+      <section class="profile-panel profile-school" id="school-profile">
+        <div class="profile-row profile-school-heading">
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5ZM6 11v6q6 4 12 0v-6m4-2v8"/></svg>在校信息</h2>
+          {% if not school_form %}
+            <a href="{% url 'accounts:student_school_profile' %}#school-profile">编辑在校信息</a>
+          {% endif %}
+        </div>
+        {% if school_form %}
+          <p class="profile-school-help">填写的内容显示在个人资料页。留空的项目优先显示学院名单中的资料。</p>
+          <form class="profile-school-form" method="post" action="{% url 'accounts:student_school_profile' %}#school-profile">
+            {% csrf_token %}
+            <div class="profile-school-fields">
+              {% include "registration/recovery_fields.html" with form=school_form %}
+            </div>
+            <div class="profile-school-actions">
+              <button class="button button-primary" type="submit">保存在校信息</button>
+              <a class="button button-secondary" href="{% url 'accounts:profile' %}#school-profile">取消</a>
+            </div>
+          </form>
+        {% else %}
           <dl>
-            <div><dt>学院</dt><dd>{{ roster.college|default:'未填写' }}</dd></div>
-            <div><dt>专业</dt><dd>{{ roster.major|default:'未填写' }}</dd></div>
-            <div><dt>班级</dt><dd>{{ roster.class_name|default:'未填写' }}</dd></div>
-            <div><dt>年级</dt><dd>{{ roster.grade|default:'未填写' }}</dd></div>
+            <div><dt>学院</dt><dd>{% firstof user.profile_college roster.college '未填写' %}</dd></div>
+            <div><dt>专业</dt><dd>{% firstof user.profile_major roster.major '未填写' %}</dd></div>
+            <div><dt>班级</dt><dd>{% firstof user.profile_class_name roster.class_name '未填写' %}</dd></div>
+            <div><dt>年级</dt><dd>{% firstof user.profile_grade roster.grade '未填写' %}</dd></div>
           </dl>
         {% endif %}
         <div class="profile-row">
           <div>住宿信息<p>{% if user.housing %}{{ user.housing.building.name }}{% if user.housing.room_number %} · {{ user.housing.room_number }}{% endif %}{% else %}未填写{% endif %}</p></div>
           <a href="{% url 'locations:housing' %}">{% if user.housing %}修改住宿信息{% else %}填写住宿信息{% endif %}</a>
         </div>
-        <p class="profile-note">{% if roster %}姓名和学籍信息以学院名单为准。{% else %}当前账号未匹配学院名单。{% endif %}如需更正姓名、学号或学籍信息，请联系管理员。</p>
+        <p class="profile-note">如需更正姓名、学号或学院名单中的学籍信息，请联系管理员。</p>
       </section>
     {% endif %}
   </div>
