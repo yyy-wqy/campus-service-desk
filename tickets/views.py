@@ -28,6 +28,7 @@ from .repair_ui import repair_context
 from .transfer_forms import TicketTransferForm
 from .transfer_services import assign_queued_ticket, can_transfer_ticket
 from .visit_forms import VisitRescheduleForm
+from .visit_services import visit_reschedulable
 from .services import (
     accept_and_assign_ticket,
     reject_ticket,
@@ -212,7 +213,7 @@ def ticket_detail_context(
                 "recommendation_history": ticket.recommendations.select_related("department").order_by("-pk"),
                 "can_transfer": can_transfer_ticket(user, ticket),
                 "transfer_form": TicketTransferForm(ticket=ticket, auto_id="transfer_%s"),
-                "can_reschedule_visit": eligible,
+                "can_reschedule_visit": visit_reschedulable(ticket),
                 "reschedule_form": VisitRescheduleForm(ticket=ticket, auto_id="reschedule_%s"),
                 "priority_form": TicketPriorityForm(
                     initial={"priority": ticket.priority}

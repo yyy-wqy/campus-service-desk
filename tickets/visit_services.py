@@ -13,6 +13,10 @@ from .services import _current_manager, _run_ticket_operation, lock_ticket_for_w
 Outcome = DispatchRecord.Outcome
 
 
+def visit_reschedulable(ticket):
+    return bool(ticket.awaiting_assignment and ticket.department_id and not ticket.cancellation_pending)
+
+
 def _clean_visit_time(visit_time):
     if not isinstance(visit_time, str):
         raise ValidationError({"visit_time": "请选择有效的预约时段。"})
@@ -47,16 +51,17 @@ def reschedule_ticket_visit(*, ticket_id, actor, visit_time, reason, version):
             manager = _current_manager(actor)
             require_repair_unfrozen(ticket)
             _check_version(ticket, version)
-            eligible, hold = queue_state(ticket)
-            if not eligible:
+            if not visit_reschedulable(ticket):
                 raise RepairConflict("只有待分派队列中的工单可以改约，请刷新后重试。")
+            # Manual queues can change appointment without rejoining dispatch.
+            eligible, hold = queue_state(ticket)
             previous = ticket.scheduled_visit_time
             if visit_time == previous:
                 raise ValidationError({"visit_time": "新的预约时段与当前预约时段相同。"})
             ticket.scheduled_visit_time = visit_time
             ticket.repair_version = version + 1
             ticket.save(update_fields=("scheduled_visit_time", "repair_version", "updated_at"))
-            released = hold is not None and is_slot_capacity_hold(hold)
+            released = eligible and hold is not None and is_slot_capacity_hold(hold)
             if released:
                 DispatchRecord.objects.create(
                     ticket=ticket,

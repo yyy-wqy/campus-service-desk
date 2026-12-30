@@ -11,7 +11,7 @@ from .models import DispatchRecord, Ticket, TicketHistory
 from .repair_services import RepairConflict
 from .services import accept_and_assign_ticket
 from .test_recommendations import RecommendationFixtureMixin
-from .transfer_services import transfer_ticket
+from .transfer_services import assign_queued_ticket, transfer_ticket
 from .visit_services import reschedule_ticket_visit
 
 
@@ -408,3 +408,73 @@ class VisitRescheduleViewTests(RecommendationFixtureMixin, TestCase):
         self.assertContains(response, "工单已更新", status_code=409)
         ticket.refresh_from_db()
         self.assertEqual(ticket.scheduled_visit_time, self.slot)
+
+    def test_removed_worker_manual_queue_can_reschedule_without_automatic_dispatch(self):
+        configure_dispatch(category_id=self.category.pk, actor=self.admin, enabled=True, expected=0)
+        ticket = self.create_valid_ticket(preferred_visit_time=self.slot)
+        ticket = transfer_ticket(
+            ticket_id=ticket.pk, actor=self.admin, worker=None,
+            department=self.department, version=ticket.repair_version,
+            reason="管理员撤下原维修人员，等待人工安排",
+        )
+        self.assertTrue(ticket.awaiting_assignment)
+        self.assertEqual(queue_state(ticket), (False, None))
+        self.create_valid_ticket(preferred_visit_time=self.slot)
+        self.create_valid_ticket(preferred_visit_time=self.slot)
+        with self.assertRaisesMessage(ValidationError, "每个半小时时段只能分配一单"):
+            assign_queued_ticket(
+                ticket_id=ticket.pk, actor=self.admin, worker=self.maintenance,
+                version=ticket.repair_version,
+            )
+
+        self.client.force_login(self.admin)
+        detail = reverse("tickets:detail", args=[ticket.pk])
+        action = reverse("tickets:reschedule_visit", args=[ticket.pk])
+        page = self.client.get(detail)
+        self.assertContains(page, action)
+        self.assertContains(page, "确认改约")
+        old_version = ticket.repair_version
+        records = ticket.dispatch_records.count()
+        response = self.client.post(action, self.payload(ticket))
+        self.assertRedirects(response, detail)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.scheduled_visit_time, self.new_slot)
+        self.assertEqual(ticket.preferred_visit_time, self.slot)
+        self.assertEqual(ticket.repair_version, old_version + 1)
+        self.assertEqual(ticket.dispatch_records.count(), records)
+        self.assertEqual(queue_state(ticket), (False, None))
+        event = ticket.history.get(event_type=TicketHistory.EventType.VISIT_RESCHEDULED)
+        self.assertEqual(event.actor, self.admin)
+        self.assertFalse(event.metadata["released_manual_hold"])
+        self.assertEqual(run_dispatch(category_id=self.category.pk), [])
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.current_assignee_id)
+
+        assigned = assign_queued_ticket(
+            ticket_id=ticket.pk, actor=self.admin, worker=self.maintenance,
+            version=ticket.repair_version, selection_reason="已协调新时段，人工分派",
+        )
+        self.assertEqual(assigned.current_assignee_id, self.maintenance.pk)
+        self.assertEqual(assigned.scheduled_visit_time, self.new_slot)
+        self.assertNotContains(self.client.get(detail), action)
+
+    def test_manual_queue_cancellation_freeze_still_blocks_rescheduling(self):
+        ticket = accept_and_assign_ticket(
+            ticket=self.create_valid_ticket(preferred_visit_time=self.slot),
+            actor=self.admin, worker=self.maintenance,
+        )
+        ticket = transfer_ticket(
+            ticket_id=ticket.pk, actor=self.admin, worker=None,
+            department=self.department, version=ticket.repair_version,
+            reason="等待管理员重新安排",
+        )
+        Ticket.objects.filter(pk=ticket.pk).update(cancellation_pending=True)
+        self.client.force_login(self.admin)
+        action = reverse("tickets:reschedule_visit", args=[ticket.pk])
+        self.assertNotContains(self.client.get(reverse("tickets:detail", args=[ticket.pk])), action)
+        response = self.client.post(action, self.payload(ticket))
+        self.assertContains(response, "取消申请待审核", status_code=409)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.scheduled_visit_time, self.slot)
+        self.assertEqual(queue_state(ticket), (False, None))
+        self.assertFalse(ticket.history.filter(event_type=TicketHistory.EventType.VISIT_RESCHEDULED).exists())
