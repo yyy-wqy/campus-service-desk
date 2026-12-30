@@ -3,15 +3,21 @@
   const key = 'campus-session-scope';
   const pattern = /^[0-9a-f]{32}$/;
   const match = location.pathname.match(/^\/session\/([0-9a-f]{32})(\/.*)$/);
-  const bootstrap = document.currentScript.dataset.newScope;
-  if (!match && bootstrap) {
-    const stored = sessionStorage.getItem(key);
-    const scope = stored && pattern.test(stored) ? stored : bootstrap;
+  if (!match) {
+    // Password-reset links deliberately use the ordinary unscoped session.
+    // Django stores the token in that session before redirecting to the
+    // password form, so changing scopes here would lose it.
+    if (location.pathname.startsWith('/accounts/reset/')) return;
+    let scope = sessionStorage.getItem(key);
+    if (!scope || !pattern.test(scope)) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      scope = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
     sessionStorage.setItem(key, scope);
     location.replace(`/session/${scope}${location.pathname}${location.search}${location.hash}`);
     return;
   }
-  if (!match) return;
   sessionStorage.setItem(key, match[1]);
   if (!globalThis.BroadcastChannel) return;
 

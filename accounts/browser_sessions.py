@@ -1,11 +1,11 @@
 """Give each browser entry its own URL and cookie namespace."""
 import re
-from uuid import uuid4
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.http import HttpResponse
 from django.urls import get_script_prefix, set_script_prefix
+from django.utils.html import escape
 
 
 SCOPE = re.compile(r"^/session/([0-9a-f]{32})(/.*)$")
@@ -15,21 +15,44 @@ class BrowserSessionMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def _redirect_bridge(self, response):
+        """Let a tab with sessionStorage restore its scope before a redirect."""
+        location = response.get("Location")
+        if not location:
+            return response
+        target = urlsplit(location)
+        if target.scheme or target.netloc or not location.startswith("/"):
+            return response
+        fallback = escape(location)
+        bridge = HttpResponse(
+            '<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>正在打开页面…</title>'
+            '<script src="/static/js/session-context.js?v=1"></script>'
+            f'<noscript><meta http-equiv="refresh" content="0;url={fallback}"></noscript>'
+            '</head><body><p>正在打开页面…</p>'
+            f'<p><a href="{fallback}">继续</a></p></body></html>'
+        )
+        bridge["Cache-Control"] = "no-store"
+        for name, cookie in response.cookies.items():
+            bridge.cookies[name] = cookie.value
+            bridge.cookies[name].update(cookie)
+        return bridge
+
     def __call__(self, request):
         match = SCOPE.match(request.path_info)
         if not match:
-            if (request.method == "GET" and "text/html" in request.headers.get("Accept", "")
-                    and not request.path_info.startswith(("/static/", "/media/", "/session/"))):
-                response = HttpResponse(
-                    '<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">'
-                    '<title>校园智办</title></head><body>'
-                    '<p>正在打开页面…</p><noscript>请启用 JavaScript 以使用独立账号会话。</noscript>'
-                    f'<script src="/static/js/session-context.js?v=1" data-new-scope="{uuid4().hex}"></script>'
-                    '</body></html>'
-                )
+            # Unscoped URLs are the ordinary site. Without JavaScript they work
+            # as before; the browser script upgrades them to an isolated scope
+            # when it runs. Never answer them with a JavaScript-only document.
+            response = self.get_response(request)
+            if response.get("Content-Type", "").startswith("text/html"):
                 response["Cache-Control"] = "no-store"
-                return response
-            return self.get_response(request)
+                if (request.method == "GET" and "text/html" in request.headers.get("Accept", "")
+                        and not request.path_info.startswith("/accounts/reset/")
+                        and response.status_code in (301, 302, 303, 307, 308)):
+                    return self._redirect_bridge(response)
+            return response
 
         scope, path = match.groups()
         prefix = f"/session/{scope}"
