@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../../static/js/ai-suggest.js"), "utf8");
 
-function form({ missing = false, disabled = false } = {}) {
+function form({ missing = false, disabled = false, reason, urgent = false } = {}) {
   const button = {
     dataset: { url: "/tickets/ai-suggest/" },
     addEventListener(event, listener) { this[event] = listener; },
@@ -31,11 +31,22 @@ function form({ missing = false, disabled = false } = {}) {
     document: { getElementById: id => fields[id], querySelector: () => null },
     fetch: async (url, request) => {
       sent.push(JSON.parse(request.body).description);
-      return { ok: true, json: async () => ({ category_id: 2, category_name: "水电" }) };
+      return { ok: true, json: async () => ({ category_id: 2, category_name: "水电", reason, urgent }) };
     },
   });
   return { button, category, description, title, message, sent };
 }
+
+test("separate the suggestion heading and avoid duplicate punctuation", async () => {
+  for (const [reason, expected] of [
+    ["漏水。", "漏水。"], ["漏水。。 ", "漏水。"], ["漏水", "漏水。"],
+    ["请注意！", "请注意！"], ["", ""],
+  ]) {
+    const { button, message } = form({ reason, urgent: true });
+    await button.click();
+    assert.equal(message.textContent, "AI 建议：水电（紧急）\n" + expected + "请核对后提交。");
+  }
+});
 
 test("send the untrimmed description and apply an available suggestion", async () => {
   const { button, category, description, sent } = form();
