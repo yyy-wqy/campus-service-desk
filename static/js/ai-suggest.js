@@ -49,9 +49,10 @@
       category.value = id;
       category.dispatchEvent(new Event("change", {bubbles: true}));
       if (title && !title.value.trim()) title.value = text.trim().slice(0, 30);
-      msg.textContent =
-        `AI 建议：${data.category_name}${data.urgent ? "（紧急）" : ""}` +
-        (data.reason ? `，${data.reason}` : "") + "。请核对后提交。";
+      const heading = `AI 建议：${data.category_name}${data.urgent ? "（紧急）" : ""}`;
+      const reason = (data.reason || "").trim().replace(/[。.]+$/, "");
+      const ending = /[！？!?]$/.test(reason) ? "" : "。";
+      msg.textContent = heading + "\n" + (reason ? reason + ending : "") + "请核对后提交。";
     } catch (error) {
       msg.textContent = "网络异常，请手动选择故障类别。";
     } finally {
