@@ -63,7 +63,7 @@ def main():
                 try:
                     student_page=b.new_page();admin=b.new_page();old=b.new_page()
                     def login(page,username):
-                        page.goto(base+"/accounts/login/");page.locator('[name="username"]').fill(username);page.locator('[name="password"]').fill(fixture["password"]);page.locator('form.login-form button[type="submit"]').click();page.wait_for_url(base+"/")
+                        page.goto(base+"/accounts/login/");page.locator('[name="username"]').fill(username);page.locator('[name="password"]').fill(fixture["password"]);page.locator('form.login-form button[type="submit"]').click();page.wait_for_url("**/session/*/")
                     for page,username in ((student_page,"validation-0"),(admin,"validation-15"),(old,"validation-10")):login(page,username)
                     pk=fixture["tickets"][40+index*10]["id"]
                     student_page.goto(f"{base}/tickets/{pk}/")
