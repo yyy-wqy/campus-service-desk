@@ -1,9 +1,10 @@
 from django.core.exceptions import ValidationError
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 
 from accounts.models import User
 from locations.models import Building, FaultCategory, MaintenanceDepartment, PublicAreaOption, StudentHousing
+from tickets.auto_dispatch import latest_switches
 from tickets.models import DispatchRule, DispatchSwitch
 from locations.scope import (
     validate_repair_scope,
@@ -35,12 +36,14 @@ class FaultCategorySeedTests(TestCase):
         call_command("seed_fault_categories")
         call_command("seed_fault_categories")
         self.assertEqual(MaintenanceDepartment.objects.count(), 4)
-        self.assertEqual(DispatchRule.objects.count(), 10)
-        self.assertEqual(DispatchRule.objects.values("category").distinct().count(), 10)
+        self.assertEqual(DispatchRule.objects.count(), 11)
+        self.assertEqual(DispatchRule.objects.values("category").distinct().count(), 11)
         rule = DispatchRule.objects.get(category__name="空调与风扇")
         self.assertEqual(rule.category.suggested_department.name, "设备维修部")
         self.assertEqual((rule.code, rule.skill), ("v1.equipment", "制冷通风"))
-        self.assertFalse(DispatchRule.objects.filter(category__name="其他故障").exists())
+        other = DispatchRule.objects.get(category__name="其他故障")
+        self.assertEqual(other.category.suggested_department.name, "综合维修部")
+        self.assertEqual((other.code, other.skill), ("v1.facilities", "公共设施"))
         self.assertFalse(DispatchSwitch.objects.exists())
 
     def test_existing_configuration_and_disabled_departments_are_preserved(self):
@@ -92,6 +95,55 @@ class FaultCategorySeedTests(TestCase):
         call_command("seed_fault_categories")
         self.assertEqual(FaultCategory.objects.count(), 11)
         self.assertEqual(reportable_categories(student).count(), 9)
+
+
+class FaultCategoryAutoDispatchCommandTests(TestCase):
+    def setUp(self):
+        DispatchSwitch.objects.all().delete()
+        DispatchRule.objects.all().delete()
+        FaultCategory.objects.all().delete()
+        MaintenanceDepartment.objects.all().delete()
+
+    def make_admin(self, username="seed-admin", **overrides):
+        values = {
+            "role": User.Role.ADMIN,
+            "approval_status": User.ApprovalStatus.APPROVED,
+            "is_active": True,
+        }
+        values.update(overrides)
+        return User.objects.create_user(username=username, password="test-password", **values)
+
+    def test_enable_auto_dispatch_needs_an_active_approved_admin(self):
+        self.make_admin("pending-admin", approval_status=User.ApprovalStatus.PENDING)
+        self.make_admin("inactive-admin", is_active=False)
+        with self.assertRaisesMessage(CommandError, "未找到已批准且启用的管理员"):
+            call_command("seed_fault_categories", "--enable-auto-dispatch")
+        self.assertFalse(FaultCategory.objects.exists())
+        self.assertFalse(DispatchRule.objects.exists())
+        self.assertFalse(DispatchSwitch.objects.exists())
+
+    def test_enable_auto_dispatch_preserves_explicit_switches_and_fills_rules(self):
+        admin = self.make_admin("approved-admin")
+        self.make_admin("earlier-pending", approval_status=User.ApprovalStatus.PENDING)
+        call_command("seed_fault_categories")
+        lighting = FaultCategory.objects.get(name="照明灯具")
+        disabled = DispatchSwitch.objects.create(category=lighting, actor=admin, enabled=False)
+        other = FaultCategory.objects.get(name="其他故障")
+        DispatchRule.objects.filter(category=other).delete()
+        FaultCategory.objects.create(name="自建无规则类别")
+
+        call_command("seed_fault_categories", "--enable-auto-dispatch")
+        call_command("seed_fault_categories", "--enable-auto-dispatch")
+
+        switches = latest_switches()
+        self.assertEqual(len(switches), 11)
+        self.assertEqual(DispatchSwitch.objects.count(), 11)
+        self.assertFalse(switches[lighting.pk].enabled)
+        self.assertEqual(switches[lighting.pk].pk, disabled.pk)
+        self.assertEqual(sum(switch.enabled for switch in switches.values()), 10)
+        self.assertTrue(all(switch.actor_id == admin.pk for switch in switches.values()))
+        self.assertFalse(DispatchSwitch.objects.filter(category__name="自建无规则类别").exists())
+        self.assertTrue(DispatchRule.objects.filter(category=other).exists())
 
 
 class RepairScopeTests(TestCase):
