@@ -26,6 +26,7 @@ urlpatterns = [
     path("student-roster/<int:pk>/toggle/", roster_views.roster_toggle, name="student_roster_toggle"),
     path("student-roster/<int:pk>/review/", roster_views.roster_review, name="student_roster_review"),
     path("profile/", management.profile, name="profile"),
+    path("profile/school/", management.student_school_profile, name="student_school_profile"),
     path("reviews/", management.reviews, name="reviews"),
     path("reviews/<int:teacher_id>/", management.reviews, name="teacher_review"),
     path("register/", views.register, name="register"),

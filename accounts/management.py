@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
 from .contact_validation import add_contact_conflict_errors, validate_contact
@@ -43,6 +44,12 @@ class ProfileForm(forms.ModelForm):
         return user
 
 
+class StudentSchoolProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ("profile_college", "profile_major", "profile_class_name", "profile_grade")
+
+
 class ReviewForm(forms.Form):
     result = forms.ChoiceField(label="审核结果", choices=[("approved", "通过"), ("rejected", "拒绝")])
     reason = forms.CharField(label="审核说明（拒绝必填）", required=False, widget=forms.Textarea)
@@ -68,10 +75,37 @@ def profile(request):
         else:
             messages.success(request, "个人资料已更新。")
             return redirect("accounts:profile")
+    return render_profile(request, form)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def student_school_profile(request):
+    if request.user.role != User.Role.STUDENT:
+        raise PermissionDenied
+
+    school_form = StudentSchoolProfileForm(
+        request.POST if request.method == "POST" else None,
+        instance=request.user,
+    )
+    if request.method == "POST" and school_form.is_valid():
+        user = school_form.save(commit=False)
+        user.save(update_fields=StudentSchoolProfileForm.Meta.fields)
+        messages.success(request, "在校信息已更新。")
+        return redirect(f"{reverse('accounts:profile')}#school-profile")
+
+    return render_profile(request, ProfileForm(instance=request.user), school_form=school_form)
+
+
+def render_profile(request, form, *, school_form=None):
     roster = None
     if request.user.role == User.Role.STUDENT:
         roster = StudentRosterEntry.objects.filter(student_number=request.user.username).first()
-    return render(request, "accounts/profile.html", {"form": form, "roster": roster})
+    return render(request, "accounts/profile.html", {
+        "form": form,
+        "roster": roster,
+        "school_form": school_form,
+    })
 
 
 @login_required
