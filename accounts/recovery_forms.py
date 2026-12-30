@@ -5,6 +5,7 @@ from django.contrib.auth.forms import PasswordResetForm, UsernameField
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
+from django.urls import get_script_prefix, reverse, set_script_prefix
 from django.views.decorators.debug import sensitive_variables
 
 from notifications.contracts import DeliveryStatus
@@ -14,6 +15,16 @@ from .models import User
 from .contact_validation import validate_contact
 
 
+def unscoped_password_reset_path(uidb64, token):
+    """Password-reset links must open independently of the requesting tab."""
+    previous = get_script_prefix()
+    set_script_prefix("/")
+    try:
+        return reverse("accounts:password_reset_confirm", kwargs={"uidb64": uidb64, "token": token})
+    finally:
+        set_script_prefix(previous)
+
+
 class AccountPasswordResetForm(PasswordResetForm):
     username = UsernameField(label="账号", max_length=150)
     field_order = ("username", "email")
@@ -21,6 +32,10 @@ class AccountPasswordResetForm(PasswordResetForm):
     @sensitive_variables("context", "message")
     def send_mail(self, subject_template_name, email_template_name, context, from_email,
                   to_email, html_email_template_name=None):
+        context = {
+            **context,
+            "reset_path": unscoped_password_reset_path(context["uid"], context["token"]),
+        }
         subject = "".join(render_to_string(subject_template_name, context).splitlines())
         message = EmailMultiAlternatives(
             subject, render_to_string(email_template_name, context), from_email, [to_email],

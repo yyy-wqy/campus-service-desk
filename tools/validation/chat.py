@@ -136,7 +136,7 @@ def main():
                 page.locator('[name="username"]').fill(f"chat-{name}")
                 page.locator('[name="password"]').fill(password)
                 page.locator('form.login-form button[type="submit"]').click()
-                page.wait_for_url(base + "/")
+                page.wait_for_url("**/session/*/")
                 page.goto(f"{base}/tickets/{ticket.pk}/")
                 expect(page.locator("#chat-dialog")).not_to_be_visible()
                 page.locator("#chat-open").click()

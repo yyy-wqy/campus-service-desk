@@ -85,13 +85,14 @@ class RegistrationIntegrationTests(TestCase):
         response = self.client.post(page.request["PATH_INFO"], {
             "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD,
         })
-        self.assertRedirects(response, reverse("accounts:password_reset_complete"))
+        prefix = page.request["PATH_INFO"].split("/accounts/reset/")[0]
+        self.assertRedirects(response, prefix + reverse("accounts:password_reset_complete"))
         self.assertNotIn(SESSION_KEY, self.client.session)
         user.refresh_from_db()
         self.assertFalse(user.check_password(PASSWORD))
         self.assertTrue(user.check_password(NEW_PASSWORD))
         self.assertEqual((user.role, user.approval_status), ("student", "approved"))
-        self.assertContains(self.client.get(link), "链接已失效")
+        self.assertContains(self.client.get(link, follow=True), "链接已失效")
         response = self.client.post(reverse("accounts:login"), {
             "username": user.username, "password": NEW_PASSWORD,
         })

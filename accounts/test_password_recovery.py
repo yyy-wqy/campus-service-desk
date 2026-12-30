@@ -73,7 +73,8 @@ class PasswordRecoveryTests(TestCase):
         intermediate = page.request["PATH_INFO"]
         self.assertIn("set-password", intermediate)
         response = self.client.post(intermediate, {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD})
-        self.assertRedirects(response, reverse("accounts:password_reset_complete"))
+        prefix = intermediate.split("/accounts/reset/")[0]
+        self.assertRedirects(response, prefix + reverse("accounts:password_reset_complete"))
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(NEW_PASSWORD))
         self.assertFalse(self.user.check_password(OLD_PASSWORD))
@@ -201,7 +202,7 @@ class PasswordRecoveryTests(TestCase):
         url = self.token_url()
         page = self.client.get(url, follow=True)
         self.client.post(page.request["PATH_INFO"], {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD})
-        self.assertContains(self.client.get(url), "链接已失效")
+        self.assertContains(self.client.get(url, follow=True), "链接已失效")
         self.assertFalse(previous.get(reverse("core:home")).context["user"].is_authenticated)
         self.assertNotIn(SESSION_KEY, previous.session)
 
