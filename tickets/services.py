@@ -142,7 +142,7 @@ def _create_ticket_once(
                 "工单暂时无法提交，请稍后重试。"
             ) from exc
         persist_photos(ticket, reporter, validated_photos, saved_photos)
-        if reporter.role == User.Role.STUDENT:
+        if reporter.role in (User.Role.STUDENT, User.Role.TEACHER):
             from .auto_dispatch import dispatch_new_submission
             return dispatch_new_submission(ticket)
         return ticket
@@ -304,6 +304,9 @@ def _eligible_worker_for_update(worker, department, ticket):
         raise ValidationError({"worker": "维修人员须是所选承办部门的成员。"})
     if not matching_workers(User.objects.filter(pk=worker.pk), current_rule(ticket)).exists():
         raise ValidationError({"worker": "此人员当前不可接单，或技能及有效资质不符合最新规则。"})
+    from .visit_slots import occupied_workers
+    if worker.pk in occupied_workers(ticket):
+        raise ValidationError({"worker": f"该维修人员在 {ticket.preferred_visit_time} 时段已有工单，每个半小时时段只能分配一单。"})
     return worker
 
 

@@ -14,6 +14,7 @@
     </ol>
   {% endif %}
   <p class="workflow-next">{{ workflow_hint }}</p>
+  {% if assignment_wait_reason %}<p class="description-text"><strong>未分派原因：</strong>{{ assignment_wait_reason }}</p>{% endif %}
   {% if workflow_rework_reason %}<p class="description-text">未解决原因：{{ workflow_rework_reason|linebreaksbr }}</p>{% endif %}
   {% if ticket.status == 'pending_confirmation' and latest_repair_result %}
     <div class="workflow-result">

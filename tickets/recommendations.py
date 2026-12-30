@@ -67,11 +67,21 @@ def build_recommendation(ticket, department, actor):
     if rule:
         explanation = f"规则 #{rule.pk}：{rule.get_code_display()}，技能包含「{rule.skill}」。仅列出本部门可接单、审核及资质有效的人员；按全校待处理、处理中及待报修人确认工单总数升序。同负载时未接过单者优先，再按最后有效派单时间、人员编号升序。"
         workers = assignable_workers(department)
+        from .visit_slots import occupied_workers
+        occupied = occupied_workers(ticket)
+        busy_count = 0
         for worker in matching_workers(workers, rule):
+            if worker.pk in occupied:
+                busy_count += 1
+                continue
             rows.append({"id": worker.pk, "name": worker.real_name or worker.username,
                          "load": worker.active_load,
                          "last_assignment": worker.last_assignment.isoformat() if worker.last_assignment else None})
-        if not rows:
+        if busy_count:
+            explanation += f" 预约时段 {ticket.preferred_visit_time} 已有工单的合格维修人员：{busy_count} 人；每位维修人员每半小时时段最多一单。"
+        if not rows and busy_count:
+            explanation += " 该时段合格维修人员均已约满，等待管理员协调其他人员或上门时间。"
+        elif not rows:
             explanation += f" 无匹配人员，请保留人工队列。{empty_pool_explanation(department, workers, rule)}"
     else:
         explanation = "本类别尚未配置资质规则，请人工核查并安排。"

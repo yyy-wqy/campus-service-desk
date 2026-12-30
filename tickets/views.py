@@ -57,7 +57,7 @@ def ticket_create(request):
             form.add_service_error(exc)
         else:
             message = f"报修提交成功，工单编号：{ticket.number}"
-            if request.user.role == "student":
+            if request.user.role in ("student", "teacher"):
                 message += "。已自动分派维修人员。" if ticket.current_assignee_id else "。已转人工处理。"
             messages.success(request, message)
             return redirect("tickets:detail", pk=ticket.pk)
@@ -203,6 +203,19 @@ def ticket_detail_context(
     context.update(
         repair_context(user, ticket, bound_form=repair_form, action=repair_action)
     )
+    if not ticket.current_assignee_id and ticket.status in (Ticket.Status.PENDING_ACCEPTANCE, Ticket.Status.PENDING_WORK):
+        from .models import DispatchSwitch
+        record = ticket.dispatch_records.order_by("-pk").first()
+        switch = DispatchSwitch.objects.filter(category_id=ticket.fault_category_id).last()
+        if ticket.cancellation_pending:
+            reason = "取消申请待审核，暂不分派维修人员。"
+        elif record and record.outcome in ("manual", "takeover"):
+            reason = record.reason
+        elif not switch or not switch.enabled:
+            reason = "此故障类别尚未启用自动派单，等待管理员人工安排。"
+        else:
+            reason = "工单正在待分派队列中，尚未分配维修人员，等待系统派单或管理员处理。"
+        context["assignment_wait_reason"] = reason
     from chat.services import participant, writable
     context["can_read_chat"] = participant(user, ticket) is not None
     context["can_send_chat"] = writable(ticket)

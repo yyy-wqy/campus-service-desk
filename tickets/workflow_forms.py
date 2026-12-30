@@ -88,6 +88,8 @@ class TicketAssignmentForm(forms.Form):
             from .recommendations import current_rule, matching_workers
             rule = current_rule(ticket)
             workers = matching_workers(workers, rule)
+            from .visit_slots import occupied_workers
+            workers = workers.exclude(pk__in=occupied_workers(ticket))
             if rule and "reason" not in self.fields:
                 self.fields["selection_reason"] = forms.CharField(label="分派原因（跳过推荐首选时必填）", required=False, max_length=1000)
         self.fields["worker"].queryset = workers
