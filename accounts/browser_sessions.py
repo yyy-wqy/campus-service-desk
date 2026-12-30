@@ -28,7 +28,7 @@ class BrowserSessionMiddleware:
             '<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<title>正在打开页面…</title>'
-            '<script src="/static/js/session-context.js?v=1"></script>'
+            '<script src="/static/js/session-context.js?v=2"></script>'
             f'<noscript><meta http-equiv="refresh" content="0;url={fallback}"></noscript>'
             '</head><body><p>正在打开页面…</p>'
             f'<p><a href="{fallback}">继续</a></p></body></html>'

@@ -1,4 +1,5 @@
 import hashlib
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib import messages
@@ -10,7 +11,8 @@ from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
-from django.urls import reverse_lazy
+from django.urls import get_script_prefix, reverse, reverse_lazy
+from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
@@ -37,6 +39,19 @@ class AccountPasswordResetView(PasswordResetView):
 
 class AccountPasswordResetConfirmView(PasswordResetConfirmView):
     success_url = reverse_lazy("accounts:password_reset_complete")
+
+    @method_decorator(never_cache)
+    def dispatch(self, request, *args, **kwargs):
+        # Django stores one reset token per session. Give each email-link entry
+        # its own cookie namespace before Django saves that token, even without JS.
+        if (
+            request.method in ("GET", "HEAD")
+            and get_script_prefix() == "/"
+            and kwargs["token"] != self.reset_url_token
+        ):
+            path = reverse("accounts:password_reset_confirm", kwargs=kwargs)
+            return HttpResponseRedirect(f"/session/{uuid4().hex}{path}")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_user(self, uidb64):
         user = super().get_user(uidb64)

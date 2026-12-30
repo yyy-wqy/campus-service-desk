@@ -3,11 +3,10 @@
   const key = 'campus-session-scope';
   const pattern = /^[0-9a-f]{32}$/;
   const match = location.pathname.match(/^\/session\/([0-9a-f]{32})(\/.*)$/);
+  // Recovery gets a server-created scope per email-link entry. Keep it across
+  // refreshes and copied forms, without claiming the tab's ordinary login scope.
+  if ((match ? match[2] : location.pathname).startsWith('/accounts/reset/')) return;
   if (!match) {
-    // Password-reset links deliberately use the ordinary unscoped session.
-    // Django stores the token in that session before redirecting to the
-    // password form, so changing scopes here would lose it.
-    if (location.pathname.startsWith('/accounts/reset/')) return;
     let scope = sessionStorage.getItem(key);
     if (!scope || !pattern.test(scope)) {
       const bytes = new Uint8Array(16);
