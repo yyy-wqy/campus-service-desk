@@ -136,6 +136,90 @@ class VisitRescheduleServiceTests(RecommendationFixtureMixin, TestCase):
             (first.current_assignee_id, second.current_assignee_id),
         )
 
+    def test_reporter_corrected_slot_is_used_for_capacity_after_acceptance(self):
+        ticket = self.create_valid_ticket(
+            reporter=self.teacher, preferred_visit_time=self.slot,
+        )
+        self.client.force_login(self.teacher)
+        edit_url = reverse("tickets:edit", args=[ticket.pk])
+        response = self.client.post(edit_url, {
+            "title": ticket.title,
+            "description": ticket.description,
+            "building": ticket.building_id,
+            "fault_category": ticket.fault_category_id,
+            "location_kind": ticket.location_kind,
+            "room_number": ticket.location_detail,
+            "visit_date": "2099-01-02",
+            "preferred_visit_time": "15:00",
+            "version": ticket.repair_version,
+        })
+        self.assertRedirects(response, reverse("tickets:detail", args=[ticket.pk]))
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.preferred_visit_time, self.new_slot)
+        self.assertEqual(ticket.scheduled_visit_time, self.new_slot)
+        self.assertEqual(ticket.repair_version, 1)
+
+        self.enable()
+        first = self.create_valid_ticket(preferred_visit_time=self.new_slot)
+        second = self.create_valid_ticket(
+            reporter=self.teacher, preferred_visit_time=self.new_slot,
+        )
+        self.assertIsNotNone(first.current_assignee_id)
+        self.assertIsNotNone(second.current_assignee_id)
+
+        accept_and_assign_ticket(ticket=ticket, actor=self.admin, worker=None)
+        records = run_dispatch(category_id=self.category.pk)
+
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.current_assignee_id)
+        self.assertEqual(len(records), 1)
+        manual = records[0]
+        self.assertEqual(manual.outcome, DispatchRecord.Outcome.MANUAL)
+        self.assertIn(self.new_slot, manual.reason)
+        self.assertIn("均已约满", manual.reason)
+
+    def test_reschedule_keeps_manual_hold_unrelated_to_slot_capacity(self):
+        empty_department = MaintenanceDepartment.objects.create(name="无维修人员部门")
+        self.category.suggested_department = empty_department
+        self.category.save(update_fields=["suggested_department"])
+        self.enable()
+        ticket = self.create_valid_ticket(preferred_visit_time=self.slot)
+        ticket.refresh_from_db()
+        eligible, hold = queue_state(ticket)
+        self.assertTrue(eligible)
+        self.assertEqual(hold.outcome, DispatchRecord.Outcome.MANUAL)
+        original_reason = hold.reason
+        self.assertIn("该部门尚无维修人员", original_reason)
+        self.assertNotIn("均已约满", original_reason)
+        record_count = ticket.dispatch_records.count()
+        old_version = ticket.repair_version
+
+        reschedule_ticket_visit(
+            ticket_id=ticket.pk,
+            actor=self.admin,
+            visit_time=self.new_slot,
+            reason="与报修人确认调整上门时段",
+            version=old_version,
+        )
+
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.scheduled_visit_time, self.new_slot)
+        self.assertEqual(ticket.preferred_visit_time, self.slot)
+        self.assertEqual(ticket.repair_version, old_version + 1)
+        eligible, hold = queue_state(ticket)
+        self.assertTrue(eligible)
+        self.assertEqual(hold.outcome, DispatchRecord.Outcome.MANUAL)
+        self.assertEqual(hold.reason, original_reason)
+        self.assertEqual(ticket.dispatch_records.count(), record_count)
+        self.assertFalse(
+            ticket.dispatch_records.filter(outcome=DispatchRecord.Outcome.RELEASE).exists()
+        )
+        event = ticket.history.get(event_type=TicketHistory.EventType.VISIT_RESCHEDULED)
+        self.assertFalse(event.metadata["released_manual_hold"])
+        self.assertEqual(run_dispatch(category_id=self.category.pk), [])
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.current_assignee_id)
+
     def test_takeover_hold_is_kept_when_appointment_changes(self):
         ticket = accept_and_assign_ticket(
             ticket=self.create_valid_ticket(preferred_visit_time=self.slot),

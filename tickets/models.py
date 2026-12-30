@@ -49,7 +49,8 @@ class TicketQuerySet(models.QuerySet):
         return super().update(**kwargs)
 
     def _update_report_details(self, changes):
-        if not changes or set(changes) - set(self.model.REPORT_DETAIL_FIELDS):
+        allowed = set(self.model.REPORT_DETAIL_FIELDS) | {"scheduled_visit_time"}
+        if not changes or set(changes) - allowed:
             raise ValueError("只能修改报修详情字段。")
         return super().update(
             **changes, repair_version=F("repair_version") + 1, updated_at=timezone.now(),

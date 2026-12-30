@@ -41,6 +41,10 @@ def _corrected_fields(ticket, actor, data):
         "fault_category_id": category.pk,
         "preferred_visit_time": data["preferred_visit_time"],
     }
+    if fields["preferred_visit_time"] != ticket.preferred_visit_time:
+        # A pending-acceptance ticket has not been officially rescheduled yet.
+        # Keep its capacity slot aligned with the reporter's corrected time.
+        fields["scheduled_visit_time"] = fields["preferred_visit_time"]
     if building.pk != ticket.building_id:
         fields.update(building_name_snapshot=building.name, building_type_snapshot=building.building_type)
     elif fields["location_kind"] != ticket.location_kind or fields["location_detail"] != ticket.location_detail:
@@ -69,10 +73,11 @@ def update_report_details(*, ticket_id, actor, details):
 
             changes = []
             for field, value in fields.items():
-                changes.append({
-                    "field": field, "label": CHANGE_LABELS.get(field, ""),
-                    "before": getattr(ticket, field), "after": value,
-                })
+                if field != "scheduled_visit_time":
+                    changes.append({
+                        "field": field, "label": CHANGE_LABELS.get(field, ""),
+                        "before": getattr(ticket, field), "after": value,
+                    })
                 setattr(ticket, field, value)
             ticket.full_clean()
             Ticket.objects.filter(pk=ticket.pk)._update_report_details(fields)

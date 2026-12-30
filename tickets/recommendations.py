@@ -7,6 +7,16 @@ from accounts.models import MaintenanceMaterial
 from .models import DispatchRule, RecommendationSnapshot, Ticket, TicketHistory
 
 
+SLOT_FULL_SUFFIX = "该时段合格维修人员均已约满，等待管理员协调其他人员或改约上门时段。"
+
+
+def is_slot_capacity_hold(hold):
+    if not hold or hold.outcome != "manual" or not hold.snapshot_id:
+        return False
+    snapshot = hold.snapshot
+    return not snapshot.candidates and snapshot.explanation.endswith(SLOT_FULL_SUFFIX)
+
+
 def current_rule(ticket):
     return DispatchRule.objects.filter(category_id=ticket.fault_category_id).order_by("-pk").first()
 
@@ -80,7 +90,7 @@ def build_recommendation(ticket, department, actor):
         if busy_count:
             explanation += f" 预约时段 {ticket.scheduled_visit_time} 已有工单的合格维修人员：{busy_count} 人；每位维修人员每半小时时段最多一单。"
         if not rows and busy_count:
-            explanation += " 该时段合格维修人员均已约满，等待管理员协调其他人员或改约上门时段。"
+            explanation += f" {SLOT_FULL_SUFFIX}"
         elif not rows:
             explanation += f" 无匹配人员，请保留人工队列。{empty_pool_explanation(department, workers, rule)}"
     else:

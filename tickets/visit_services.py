@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from .auto_dispatch import queue_state
 from .models import DispatchRecord, TicketHistory
+from .recommendations import is_slot_capacity_hold
 from .repair_services import RepairConflict, _check_version, require_repair_unfrozen
 from .services import _current_manager, _run_ticket_operation, lock_ticket_for_workflow
 
@@ -55,7 +56,7 @@ def reschedule_ticket_visit(*, ticket_id, actor, visit_time, reason, version):
             ticket.scheduled_visit_time = visit_time
             ticket.repair_version = version + 1
             ticket.save(update_fields=("scheduled_visit_time", "repair_version", "updated_at"))
-            released = bool(hold and hold.outcome == Outcome.MANUAL)
+            released = hold is not None and is_slot_capacity_hold(hold)
             if released:
                 DispatchRecord.objects.create(
                     ticket=ticket,
