@@ -242,6 +242,10 @@ svg { display: block; }
 .ticket-form textarea { resize: vertical; }
 .ticket-form .visit-date { grid-column-start: 1; min-width: 0; }
 .ticket-form input[type="date"] { min-width: 0; }
+.ticket-form .ticket-checkbox {
+  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 0;
+}
+.ticket-form .ticket-checkbox input { width: 16px; height: 16px; margin: 0; accent-color: #168466; }
 .ticket-form input:focus, .ticket-form select:focus, .ticket-form textarea:focus { border-color: #55b795; box-shadow: 0 0 0 4px rgb(61 204 152 / 11%); }
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .ticket-list { display: grid; gap: 12px; }

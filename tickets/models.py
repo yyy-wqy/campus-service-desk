@@ -2,6 +2,8 @@ from accounts.models import MaintenanceMaterial
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models import F
+from django.utils import timezone
 from locations.scope import indoor_labels
 
 
@@ -45,6 +47,13 @@ class TicketQuerySet(models.QuerySet):
                 }
             )
         return super().update(**kwargs)
+
+    def _update_report_details(self, changes):
+        if not changes or set(changes) - set(self.model.REPORT_DETAIL_FIELDS):
+            raise ValueError("只能修改报修详情字段。")
+        return super().update(
+            **changes, repair_version=F("repair_version") + 1, updated_at=timezone.now(),
+        )
 
     def visible_to(self, user):
         from .permissions import current_business_user
@@ -101,6 +110,12 @@ class Ticket(models.Model):
         "building_type_snapshot",
         "category_name_snapshot",
         "category_teacher_only_snapshot",
+    )
+    REPORT_DETAIL_FIELDS = (
+        "title", "description", "building_id", "building_name_snapshot",
+        "building_type_snapshot", "location_kind", "location_detail",
+        "fault_category_id", "category_name_snapshot", "category_teacher_only_snapshot",
+        "preferred_visit_time",
     )
     ASSIGNEE_REQUIRED_STATUSES = (
         Status.IN_PROGRESS,
@@ -331,6 +346,7 @@ class TicketHistory(models.Model):
         TRANSFERRED = "transferred", "转派"
         PRIORITY_CHANGED = "priority_changed", "优先级变更"
         NOTE_ADDED = "note_added", "追加说明"
+        DETAILS_EDITED = "details_edited", "更正报修信息"
         PROGRESS_ADDED = "progress_added", "维修进度"
         CANCELLATION_CHANGED = "cancellation_changed", "取消申请变更"
 

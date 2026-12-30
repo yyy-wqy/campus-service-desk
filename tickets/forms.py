@@ -51,8 +51,7 @@ class LocationField(forms.ModelChoiceField):
     widget = PlaceSelect
 
 
-class TicketCreateForm(forms.Form):
-    photos = PhotoField()
+class TicketDetailsForm(forms.Form):
     building = LocationField(
         label="报修地点",
         queryset=Building.objects.none(),
@@ -174,6 +173,11 @@ class TicketCreateForm(forms.Form):
                     self.add_error(target, item)
             return
         self.add_error(None, error)
+
+
+class TicketCreateForm(TicketDetailsForm):
+    photos = PhotoField()
+    field_order = ("photos",)
 
     def save(self):
         if not self.is_valid():
