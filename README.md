@@ -67,7 +67,7 @@ python manage.py runserver
 
 打开 <http://127.0.0.1:8000/>。如果 PowerShell 不允许激活虚拟环境，可将后续命令中的 `python` 换成 `.\.venv\Scripts\python.exe`。
 
-全新数据库首次迁移时还没有管理员，因此不会提前创建自动派单开关。由项目维护者先创建已批准且启用的管理员，再运行 `python manage.py seed_fault_categories --enable-auto-dispatch`，即可为尚无开关、已配置规则的启用类别开启自动派单。已有有效管理员时，升级迁移会自动完成这一步。
+全新数据库首次迁移时还没有管理员，因此不会提前创建自动派单开关。由项目维护者先创建已批准且启用的管理员，再运行 `python manage.py seed_fault_categories --enable-auto-dispatch`，即可为尚无开关、有规则且有启用中的建议部门的启用类别开启自动派单。已有有效管理员时，升级迁移会自动完成这一步，但不会为缺少或停用建议部门的类别开启。
 
 macOS / Linux 使用 `source .venv/bin/activate` 激活虚拟环境，其余命令相同。
 

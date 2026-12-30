@@ -14,7 +14,9 @@ def enable_unconfigured_auto_dispatch(actor):
         rule_category_ids = set(DispatchRule.objects.values_list("category_id", flat=True))
         configured_category_ids = set(latest_switches())
         enabled = 0
-        for category in FaultCategory.objects.filter(is_active=True).order_by("pk"):
+        for category in FaultCategory.objects.filter(
+            is_active=True, suggested_department__is_active=True,
+        ).order_by("pk"):
             if (
                 category.pk not in rule_category_ids
                 or category.pk in configured_category_ids

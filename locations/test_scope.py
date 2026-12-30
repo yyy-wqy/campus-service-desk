@@ -145,6 +145,28 @@ class FaultCategoryAutoDispatchCommandTests(TestCase):
         self.assertFalse(DispatchSwitch.objects.filter(category__name="自建无规则类别").exists())
         self.assertTrue(DispatchRule.objects.filter(category=other).exists())
 
+    def test_enable_auto_dispatch_requires_an_active_suggested_department(self):
+        admin = self.make_admin("approved-admin")
+        active_department = MaintenanceDepartment.objects.create(name="可用专班")
+        inactive_department = MaintenanceDepartment.objects.create(name="停用专班", is_active=False)
+        available = FaultCategory.objects.create(
+            name="可用专班类别", suggested_department=active_department,
+        )
+        missing = FaultCategory.objects.create(name="缺少建议部门类别")
+        disabled = FaultCategory.objects.create(
+            name="建议部门停用类别", suggested_department=inactive_department,
+        )
+        for category in (available, missing, disabled):
+            DispatchRule.objects.create(category=category, code="v1.facilities", skill="公共设施")
+
+        call_command("seed_fault_categories", "--enable-auto-dispatch")
+
+        switches = latest_switches()
+        self.assertEqual(set(switches), {available.pk})
+        self.assertTrue(switches[available.pk].enabled)
+        self.assertEqual(switches[available.pk].actor_id, admin.pk)
+        self.assertFalse(DispatchSwitch.objects.filter(category__in=[missing, disabled]).exists())
+
 
 class RepairScopeTests(TestCase):
     @classmethod

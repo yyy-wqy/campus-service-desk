@@ -16,7 +16,10 @@ DEFAULT_ROUTES = {
 }
 
 
-def seed_defaults(apps, alias, *, fill_missing=False, enable_existing_rules=False):
+def seed_defaults(
+    apps, alias, *, fill_missing=False, enable_existing_rules=False,
+    create_missing_departments=True,
+):
     categories = apps.get_model("locations", "FaultCategory").objects.using(alias)
     departments = apps.get_model("locations", "MaintenanceDepartment").objects.using(alias)
     rules = apps.get_model("tickets", "DispatchRule").objects.using(alias)
@@ -34,15 +37,24 @@ def seed_defaults(apps, alias, *, fill_missing=False, enable_existing_rules=Fals
 
     targets = {}
     for name in sorted({route[0] for route in DEFAULT_ROUTES.values()}):
-        targets[name], created = departments.get_or_create(name=name)
-        created_count += int(created)
+        if create_missing_departments:
+            targets[name], created = departments.get_or_create(name=name)
+            created_count += int(created)
+        else:
+            # Upgrade migrations must not recreate a department that an
+            # administrator renamed or removed. Only reuse existing rows.
+            targets[name] = departments.filter(name=name).first()
 
     for category in categories.select_for_update().filter(
         name__in=DEFAULT_ROUTES, is_active=True,
     ).order_by("pk"):
         name, code, skill = DEFAULT_ROUTES[category.name]
         department = targets[name]
-        if not department.is_active or category.suggested_department_id not in (None, department.pk):
+        if (
+            department is None
+            or not department.is_active
+            or category.suggested_department_id not in (None, department.pk)
+        ):
             continue
         if not category.suggested_department_id:
             category.suggested_department_id = department.pk

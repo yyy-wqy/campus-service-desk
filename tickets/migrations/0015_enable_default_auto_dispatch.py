@@ -5,7 +5,12 @@ from ._dispatch_defaults_v2 import seed_defaults
 
 def enable_default_dispatch(apps, schema_editor):
     alias = schema_editor.connection.alias
-    seed_defaults(apps, alias, fill_missing=True, enable_existing_rules=True)
+    # Names are editable and not stable identifiers. Only backfill existing
+    # standard categories and existing departments; never recreate missing ones.
+    seed_defaults(
+        apps, alias, enable_existing_rules=True,
+        create_missing_departments=False,
+    )
 
     User = apps.get_model("accounts", "User")
     admin = User.objects.using(alias).filter(
@@ -20,11 +25,17 @@ def enable_default_dispatch(apps, schema_editor):
     DispatchRule = apps.get_model("tickets", "DispatchRule")
     DispatchSwitch = apps.get_model("tickets", "DispatchSwitch")
     ruled_category_ids = set(DispatchRule.objects.using(alias).values_list("category_id", flat=True))
+    department_category_ids = set(
+        FaultCategory.objects.using(alias).filter(
+            suggested_department__isnull=False,
+            suggested_department__is_active=True,
+        ).values_list("pk", flat=True)
+    )
     configured_category_ids = set(
         DispatchSwitch.objects.using(alias).values_list("category_id", flat=True)
     )
     for category in FaultCategory.objects.using(alias).filter(
-        is_active=True, pk__in=ruled_category_ids,
+        is_active=True, pk__in=ruled_category_ids & department_category_ids,
     ).order_by("pk"):
         if category.pk not in configured_category_ids:
             DispatchSwitch.objects.using(alias).create(

@@ -21,7 +21,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--enable-auto-dispatch", action="store_true",
             help=(
-                "为尚无开关且有推荐规则的启用类别开启自动派单（补齐规则并使用最早的有效管理员）；"
+                "为尚无开关、有推荐规则且有启用建议部门的启用类别开启自动派单"
+                "（补齐规则并使用最早的有效管理员）；"
                 "已有开关保持不变，无有效管理员时拒绝执行。"
             ),
         )
