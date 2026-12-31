@@ -20,9 +20,10 @@ from core.backups import create_backup, digest, restore_backup, verify_backup
 from locations.models import FaultCategory, MaintenanceDepartment
 from notifications.models import Notification
 from tickets.auto_dispatch import latest_switches
-from tickets.models import DispatchRecord, ExportAudit, StatisticsExport, Ticket
+from tickets.models import DispatchRecord, DispatchRule, ExportAudit, StatisticsExport, Ticket
 from tickets.services import accept_and_assign_ticket, create_ticket
 from tickets.transfer_services import transfer_ticket
+from tools.validation.dispatch_policy import capture_dispatch_policy, restore_dispatch_policy
 
 ROOT = settings.VALIDATION_ROOT
 
@@ -109,6 +110,7 @@ def rollback():
     # Use historical schema and SQL while the current models are incompatible.
     assert not Ticket.objects.filter(status="pending_work", current_assignee=None).exists()
     assert not any(s.enabled for s in latest_switches().values())
+    dispatch_policy = capture_dispatch_policy()
     def retained():
         with connection.cursor() as c:
             c.execute("SELECT id, reporter_id, current_assignee_id, status, number FROM tickets_ticket ORDER BY id")
@@ -130,9 +132,22 @@ def rollback():
                   "notifications_notificationdelivery", "locations_maintenancedepartment"):
         assert table not in tables
     call_command("migrate", interactive=False, verbosity=0)
-    assert before == retained() and not DispatchRecord.objects.exists() and not latest_switches()
+    assert before == retained() and not DispatchRecord.objects.exists()
+    # 0016 intentionally seeds defaults on upgrade. Validate them, then restore
+    # the pre-rollback effective policy before declaring the copy usable.
+    manager = User.objects.filter(role="admin", is_active=True, approval_status="approved").order_by("pk").first()
+    expected_defaults = set(FaultCategory.objects.filter(
+        is_active=True, suggested_department__is_active=True,
+        pk__in=DispatchRule.objects.values("category_id"),
+    ).values_list("pk", flat=True)) if manager is not None else set()
+    defaults = latest_switches()
+    assert set(defaults) == expected_defaults, "Unexpected default dispatch categories after re-upgrade"
+    assert all(s.enabled and s.actor_id == manager.pk for s in defaults.values())
+    dispatch_report = restore_dispatch_policy(dispatch_policy)
+    assert before == retained() and not DispatchRecord.objects.exists()
     return {"targets": dict(targets), "tickets": len(before[0]), "history": len(before[1]),
-            "materials": len(before[2]), "p2_tables_removed": True, "upgraded_again": True}
+            "materials": len(before[2]), "p2_tables_removed": True, "upgraded_again": True,
+            "migration_default_switches": len(defaults), "dispatch_policy": dispatch_report}
 
 
 def main():

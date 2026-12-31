@@ -6,6 +6,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User
+from accounts.database_retry import retry_sqlite_lock
 from locations.models import MaintenanceDepartment
 from locations.scope import validate_repair_scope
 
@@ -69,6 +70,7 @@ def _next_ticket_number(business_date):
     return f"CS{business_date:%Y%m%d}{sequence.last_value:04d}"
 
 
+@retry_sqlite_lock
 def _create_ticket_once(
     *,
     reporter,
@@ -86,6 +88,14 @@ def _create_ticket_once(
     from .photo_services import photo_write_batch, persist_photos
 
     with photo_write_batch() as saved_photos, transaction.atomic(durable=True):
+        business_date = timezone.localdate()
+        if connection.vendor == "sqlite":
+            # Acquire the writer before reading permissions or sequence rows.
+            # Even an UPDATE matching no rows takes SQLite's write lock, without
+            # consuming a number. This avoids competing read-to-write upgrades.
+            TicketDailySequence.objects.filter(business_date=business_date).update(
+                last_value=F("last_value"),
+            )
         reporter = require_create_permission(reporter)
         normalized_location = validate_repair_scope(
             reporter=reporter,
@@ -103,7 +113,7 @@ def _create_ticket_once(
             raise ValidationError(
                 {"reporter": "请先在个人资料中补齐手机号后再提交报修。"}
             )
-        number = _next_ticket_number(timezone.localdate())
+        number = _next_ticket_number(business_date)
         ticket = Ticket(
             number=number,
             reporter=reporter,
@@ -152,8 +162,9 @@ def _create_ticket_once(
 def create_ticket(**kwargs):
     """Create a ticket and its first history entry in one transaction.
 
-    SQLite can briefly reject concurrent writers. A short bounded retry keeps
-    parallel submissions reliable without hiding other database errors.
+    The inner operation acquires SQLite's writer before reading and retries
+    lock contention with bounded, staggered waits outside the whole transaction.
+    Failed attempts roll back the number, ticket, history and uploaded files.
     """
 
     from .photo_forms import validate_photos
@@ -161,24 +172,12 @@ def create_ticket(**kwargs):
     if kwargs["validated_photos"]:
         from .photo_services import prepare_photo_upload
         prepare_photo_upload()
-    for attempt in range(5):
-        try:
-            return _create_ticket_once(**kwargs)
-        except OperationalError as exc:
-            if "locked" not in str(exc).lower():
-                raise TicketCreationFailed(
-                    "系统暂时繁忙，请稍后重试。"
-                ) from exc
-            if attempt == 4:
-                raise TicketCreationFailed(
-                    "系统暂时繁忙，请稍后重试。"
-                ) from exc
-            time.sleep(0.02 * (attempt + 1))
-        except (DatabaseError, OSError) as exc:
-            raise TicketCreationFailed(
-                "工单暂时无法提交，请稍后重试。"
-            ) from exc
-    raise RuntimeError("unreachable")
+    try:
+        return _create_ticket_once(**kwargs)
+    except OperationalError as exc:
+        raise TicketCreationFailed("系统暂时繁忙，请稍后重试。") from exc
+    except (DatabaseError, OSError) as exc:
+        raise TicketCreationFailed("工单暂时无法提交，请稍后重试。") from exc
 
 
 ALLOWED_STATUS_TRANSITIONS = {
