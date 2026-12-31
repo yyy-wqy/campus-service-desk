@@ -1,4 +1,5 @@
 from functools import wraps
+import random
 import time
 
 from django.db import OperationalError, connection
@@ -13,5 +14,6 @@ def retry_sqlite_lock(view):
             except OperationalError as error:
                 if connection.vendor != "sqlite" or "locked" not in str(error).lower() or attempt == 99:
                     raise
-                time.sleep(0.05)
+                # Stagger retries so competing read transactions can finish upgrading to writes.
+                time.sleep(random.uniform(0.025, 0.075))
     return wrapped

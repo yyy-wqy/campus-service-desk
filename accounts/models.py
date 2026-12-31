@@ -33,10 +33,10 @@ class User(AbstractUser):
     phone = models.CharField("联系方式", max_length=30, blank=True)
     department = models.CharField("院系/部门", max_length=100, blank=True)
     organization_number = models.CharField("所属单位编号", max_length=100, blank=True)
-    profile_college = models.CharField("学院", max_length=100, blank=True)
-    profile_major = models.CharField("专业", max_length=100, blank=True)
-    profile_class_name = models.CharField("班级", max_length=100, blank=True)
-    profile_grade = models.CharField("年级", max_length=30, blank=True)
+    profile_college = models.CharField("学院", max_length=100, blank=True, null=True)
+    profile_major = models.CharField("专业", max_length=100, blank=True, null=True)
+    profile_class_name = models.CharField("班级", max_length=100, blank=True, null=True)
+    profile_grade = models.CharField("年级", max_length=30, blank=True, null=True)
     approval_status = models.CharField(
         "审核状态",
         max_length=20,

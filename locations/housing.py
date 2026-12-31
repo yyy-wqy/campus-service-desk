@@ -1,3 +1,4 @@
+import random
 import time
 from datetime import timedelta
 
@@ -43,7 +44,8 @@ def _run_with_lock_retry(operation, *args, **kwargs):
         except OperationalError as exc:
             if "locked" not in str(exc).lower() or attempt == LOCK_RETRIES - 1:
                 raise HousingChangeBusy() from exc
-            time.sleep(0.05 * (attempt + 1))
+            # Stagger retries so competing read transactions can finish upgrading to writes.
+            time.sleep(random.uniform(0.025, 0.075) * (attempt + 1))
     raise HousingChangeBusy()
 
 
