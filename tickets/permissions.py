@@ -66,7 +66,9 @@ def can_confirm_ticket(user, ticket):
 
 
 def report_details_editable(ticket):
-    return ticket.status == Ticket.Status.PENDING_ACCEPTANCE and not ticket.cancellation_pending
+    return ticket.status in {
+        Ticket.Status.PENDING_ACCEPTANCE, Ticket.Status.PENDING_WORK,
+    } and not ticket.cancellation_pending
 
 
 def can_edit_report_details(user, ticket):

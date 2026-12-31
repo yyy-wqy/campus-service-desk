@@ -89,16 +89,18 @@ class TicketEditTests(TicketFixtureMixin, TestCase):
         self.client.force_login(self.admin)
         self.assertNotContains(self.client.get(self.detail), self.url)
 
-    def test_accepted_ticket_and_stale_form_cannot_overwrite_details(self):
+    def test_started_ticket_and_stale_form_cannot_overwrite_details(self):
         first = self.client.post(self.url, self.data(title="最新标题"))
         self.assertRedirects(first, self.detail)
         stale = self.client.post(self.url, self.data(title="过期修改"), follow=True)
         self.assertContains(stale, "工单已更新，请刷新后重试")
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.title, "最新标题")
-        Ticket.objects.filter(pk=self.ticket.pk).update(status=Ticket.Status.PENDING_WORK)
+        Ticket.objects.filter(pk=self.ticket.pk).update(
+            status=Ticket.Status.IN_PROGRESS, current_assignee=self.maintenance,
+        )
         self.assertNotContains(self.client.get(self.detail), self.url)
-        self.assertRedirects(self.client.post(self.url, self.data(title="受理后的修改")), self.detail)
+        self.assertRedirects(self.client.post(self.url, self.data(title="开始维修后的修改")), self.detail)
         self.ticket.refresh_from_db()
         self.assertEqual(self.ticket.title, "最新标题")
 

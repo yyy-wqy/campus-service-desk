@@ -52,8 +52,14 @@ def queue_state(ticket):
     if data.get("department_id") != ticket.department_id or not isinstance(data.get("version"), int):
         return False, None
     if event.event_type == TicketHistory.EventType.TRANSFERRED:
-        # Removing a worker without changing departments is a manual intervention.
-        if data.get("assignee_id") or data.get("previous_department_id") == ticket.department_id:
+        if data.get("assignee_id"):
+            return False, None
+        if data.get("report_edit"):
+            if not data.get("resume_auto_dispatch"):
+                return False, None
+        # Removing a worker without changing departments is a manual intervention,
+        # except when a reporter edit explicitly revalidates an automatic queue.
+        elif data.get("previous_department_id") == ticket.department_id:
             return False, None
     elif event.event_type != TicketHistory.EventType.STATUS_CHANGED:
         return False, None
