@@ -6,7 +6,7 @@ from .models import Ticket
 
 class TicketEditForm(TicketDetailsForm):
     version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    clear_visit_time = forms.BooleanField(label="清除原上门时间", required=False)
+    clear_visit_time = forms.BooleanField(label="清除上门时间及当前预约时段", required=False)
 
     def __init__(self, *args, ticket, **kwargs):
         super().__init__(*args, **kwargs)
@@ -30,13 +30,14 @@ class TicketEditForm(TicketDetailsForm):
             "如果原地点或区域已停用，请重新选择。"
         )
         self.fields["fault_category"].help_text = f"原类别为 {ticket.category_name_snapshot}。"
-        if ticket.preferred_visit_time:
+        if ticket.preferred_visit_time or ticket.scheduled_visit_time:
             self.fields["visit_date"].help_text = (
-                f"原上门时间为 {ticket.preferred_visit_time}。"
+                f"当前预约时段为 {ticket.scheduled_visit_time or '未填写'}，"
+                f"原报修上门时间为 {ticket.preferred_visit_time or '未填写'}。"
                 "如需改约，请选择新的日期和时间。"
             )
             self.fields["preferred_visit_time"].help_text = (
-                "可选时间为 08:00–21:00，每半小时一档。同时留空可保留原时间。"
+                "可选时间为 08:00–21:00，每半小时一档。同时留空可保留当前预约安排。"
             )
         else:
             self.fields.pop("clear_visit_time")

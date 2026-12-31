@@ -18,6 +18,8 @@ def publish_history(history):
         kind, recipients = "assigned", [metadata.get("assignee_id", ticket.current_assignee_id)]
     elif history.event_type == "transferred":
         kind, recipients = "transferred", [ticket.reporter_id, metadata.get("assignee_id"), metadata.get("previous_assignee_id")]
+    elif history.event_type == "details_edited" and ticket.current_assignee_id:
+        kind, recipients = "transferred", [ticket.current_assignee_id]
     elif history.event_type == "progress_added":
         kind, recipients = "progress", [ticket.reporter_id]
     elif metadata.get("action") == "accepted":

@@ -17,7 +17,7 @@ def edit_ticket(request, pk):
     if not can_confirm_ticket(request.user, ticket):
         raise PermissionDenied("仅原报修人可以修改该工单。")
     if not report_details_editable(ticket):
-        messages.error(request, "仅待受理工单可以编辑，请查看当前工单状态。")
+        messages.error(request, "仅维修开始前且没有待审核取消申请的工单可以编辑。")
         return redirect("tickets:detail", pk=pk)
 
     form = TicketEditForm(
@@ -34,6 +34,6 @@ def edit_ticket(request, pk):
         except ValidationError as error:
             form.add_service_error(error)
         else:
-            messages.success(request, "工单已更新。" if changed else "工单信息没有变化。")
+            messages.success(request, "工单已更新，并重新校验派单及预约时段。" if changed else "工单信息没有变化。")
             return redirect("tickets:detail", pk=pk)
     return render(request, "tickets/ticket_form.html", {"form": form, "ticket": ticket})
