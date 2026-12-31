@@ -56,7 +56,7 @@
           {% endif %}
         </div>
         {% if school_form %}
-          <p class="profile-school-help">填写的内容显示在个人资料页。留空的项目优先显示学院名单中的资料。</p>
+          <p class="profile-school-help">填写的内容显示在个人资料页。编辑时保留已有信息；清空并保存后，该项显示为“未填写”。</p>
           <form class="profile-school-form" method="post" action="{% url 'accounts:student_school_profile' %}#school-profile">
             {% csrf_token %}
             <div class="profile-school-fields">
@@ -69,10 +69,10 @@
           </form>
         {% else %}
           <dl>
-            <div><dt>学院</dt><dd>{% firstof user.profile_college roster.college '未填写' %}</dd></div>
-            <div><dt>专业</dt><dd>{% firstof user.profile_major roster.major '未填写' %}</dd></div>
-            <div><dt>班级</dt><dd>{% firstof user.profile_class_name roster.class_name '未填写' %}</dd></div>
-            <div><dt>年级</dt><dd>{% firstof user.profile_grade roster.grade '未填写' %}</dd></div>
+            <div><dt>学院</dt><dd>{{ school_values.profile_college|default:'未填写' }}</dd></div>
+            <div><dt>专业</dt><dd>{{ school_values.profile_major|default:'未填写' }}</dd></div>
+            <div><dt>班级</dt><dd>{{ school_values.profile_class_name|default:'未填写' }}</dd></div>
+            <div><dt>年级</dt><dd>{{ school_values.profile_grade|default:'未填写' }}</dd></div>
           </dl>
         {% endif %}
         <div class="profile-row">

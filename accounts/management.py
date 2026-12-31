@@ -50,6 +50,17 @@ class StudentSchoolProfileForm(forms.ModelForm):
         fields = ("profile_college", "profile_major", "profile_class_name", "profile_grade")
 
 
+def school_profile_values(user, roster):
+    values = {}
+    for name in StudentSchoolProfileForm.Meta.fields:
+        value = getattr(user, name)
+        if value is None:
+            fallback = user.department if name == "profile_college" else ""
+            value = getattr(roster, name.removeprefix("profile_"), "") or fallback
+        values[name] = value
+    return values
+
+
 class ReviewForm(forms.Form):
     result = forms.ChoiceField(label="审核结果", choices=[("approved", "通过"), ("rejected", "拒绝")])
     reason = forms.CharField(label="审核说明（拒绝必填）", required=False, widget=forms.Textarea)
@@ -84,26 +95,33 @@ def student_school_profile(request):
     if request.user.role != User.Role.STUDENT:
         raise PermissionDenied
 
+    roster = StudentRosterEntry.objects.filter(student_number=request.user.username).first()
+    values = school_profile_values(request.user, roster)
     school_form = StudentSchoolProfileForm(
         request.POST if request.method == "POST" else None,
-        instance=request.user,
+        instance=request.user, initial=values,
     )
+    for name, field in school_form.fields.items():
+        field.show_hidden_initial = not school_form.is_bound or school_form.add_initial_prefix(name) in school_form.data
     if request.method == "POST" and school_form.is_valid():
         user = school_form.save(commit=False)
-        user.save(update_fields=StudentSchoolProfileForm.Meta.fields)
+        changed = [name for name in school_form.changed_data if name in request.POST]
+        for name in changed:
+            setattr(user, name, school_form.cleaned_data[name] or "")
+        user.save(update_fields=changed)
         messages.success(request, "在校信息已更新。")
         return redirect(f"{reverse('accounts:profile')}#school-profile")
 
-    return render_profile(request, ProfileForm(instance=request.user), school_form=school_form)
+    return render_profile(request, ProfileForm(instance=request.user), school_form=school_form, roster=roster)
 
 
-def render_profile(request, form, *, school_form=None):
-    roster = None
-    if request.user.role == User.Role.STUDENT:
+def render_profile(request, form, *, school_form=None, roster=None):
+    if school_form is None and request.user.role == User.Role.STUDENT:
         roster = StudentRosterEntry.objects.filter(student_number=request.user.username).first()
     return render(request, "accounts/profile.html", {
         "form": form,
         "roster": roster,
+        "school_values": school_profile_values(request.user, roster),
         "school_form": school_form,
     })
 

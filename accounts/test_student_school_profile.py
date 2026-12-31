@@ -51,12 +51,12 @@ class StudentSchoolProfileTests(TestCase):
             ("名单姓名", "名单学院", "名单专业", "名单班级", "名单年级"),
         )
 
-    def test_clearing_personal_value_uses_current_roster_and_old_accounts_can_edit(self):
+    def test_cleared_personal_value_stays_blank_and_old_accounts_can_edit(self):
         self.client.post(self.edit_url, {"profile_major": "个人专业"})
         self.client.post(self.edit_url, {"profile_major": ""})
         StudentRosterEntry.objects.filter(pk=self.roster.pk).update(major="管理员更新的专业")
         page = self.client.get(self.profile_url)
-        self.assertContains(page, "管理员更新的专业")
+        self.assertNotContains(page, "管理员更新的专业")
         self.assertNotContains(page, "个人专业")
 
         legacy = User.objects.create_user(
@@ -67,6 +67,28 @@ class StudentSchoolProfileTests(TestCase):
         response = self.client.post(self.edit_url, {"profile_grade": "2026 级"}, follow=True)
         self.assertContains(response, "2026 级")
 
+    def test_prefill_and_clear_one_field_while_roster_changes(self):
+        self.student.profile_grade = "个人年级"
+        self.student.save(update_fields=["profile_grade"])
+        form = self.client.get(self.edit_url).context["school_form"]
+        values = {name: form[name].value() for name in form.fields}
+        self.assertEqual(values, {
+            "profile_college": "名单学院", "profile_major": "名单专业",
+            "profile_class_name": "名单班级", "profile_grade": "个人年级",
+        })
+        data = {**values, **{form.add_initial_prefix(k): v for k, v in values.items()}}
+        data["profile_class_name"] = ""
+        self.roster.major = "新专业"
+        self.roster.save(update_fields=["major"])
+        self.client.post(self.edit_url, data)
+        self.student.refresh_from_db()
+        self.assertIsNone(self.student.profile_major)
+        self.assertEqual(self.student.profile_class_name, "")
+        self.assertEqual(self.student.profile_grade, "个人年级")
+        page = self.client.get(self.profile_url)
+        self.assertContains(page, "新专业")
+        self.assertNotContains(page, "名单班级")
+
     def test_invalid_school_info_does_not_save_other_fields(self):
         response = self.client.post(self.edit_url, {
             "profile_grade": "级" * 31, "profile_major": "不应保存",
@@ -74,7 +96,7 @@ class StudentSchoolProfileTests(TestCase):
         self.assertContains(response, "保存在校信息")
         self.assertIn("profile_grade", response.context["school_form"].errors)
         self.student.refresh_from_db()
-        self.assertEqual(self.student.profile_major, "")
+        self.assertIsNone(self.student.profile_major)
 
     def test_school_profile_requires_student_login_and_csrf(self):
         strict_client = Client(enforce_csrf_checks=True)
